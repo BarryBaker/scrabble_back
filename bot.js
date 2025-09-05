@@ -25,7 +25,7 @@ function runPythonScript(board, letters, invalid, callback = null) {
         if (stderr) {
           console.error(`Python${stderr}`);
           //   reject(new Error(stderr)); // Reject the promise if there's stderr output
-          //   return;
+          //   return;okay main branch
         }
         resolve(stdout);
       }
