@@ -26,5 +26,11 @@ COPY package*.json ./
 RUN npm ci --omit=dev
 COPY . .
 
+# Set up Python virtual environment
+RUN python3 -m venv python_app/venv
+RUN python_app/venv/bin/pip install --upgrade pip
+RUN python_app/venv/bin/pip install numpy
+
+
 EXPOSE 3000
 CMD ["npm", "start"]
