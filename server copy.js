@@ -72,7 +72,7 @@ wss.on("connection", (ws) => {
           }, 0) + 1;
 
         rooms.push(
-          new Game(roomId, name || `Room ${roomId}`, data.playerCnt, data.lang)
+          new Game(roomId, name || `Room ${roomId}`, data.playerCnt, data.lang),
         );
         ws.send(JSON.stringify({ type: "game-created" }));
         break;
@@ -91,7 +91,7 @@ wss.on("connection", (ws) => {
             type: "new-player",
             name: newPlayer.name,
             roomId: room.roomId,
-          })
+          }),
         );
 
         if (room.players.length === room.requiredPlayers) {
@@ -111,7 +111,7 @@ wss.on("connection", (ws) => {
             JSON.stringify({
               type: "start-game",
               roomId: room.roomId,
-            })
+            }),
           );
 
           room.broadcast({
@@ -169,12 +169,12 @@ wss.on("connection", (ws) => {
       case "turn":
         const boardSize = 15; // Assuming a 15x15 Scrabble board
         const newboard = Array.from({ length: boardSize }, () =>
-          Array(boardSize).fill(null)
+          Array(boardSize).fill(null),
         );
 
         // Place the letters on the board
         const boardLetters = room.allLetters.filter((letter) =>
-          letter.place.startsWith("board")
+          letter.place.startsWith("board"),
         );
         for (let letterObj of boardLetters) {
           const [_, row, col] = letterObj.place.split("-");
@@ -267,7 +267,7 @@ wss.on("connection", (ws) => {
         let goodWords = [];
         if (words.length === 1 && classifiedWords.onlyUnconfirmed.length > 0) {
           const containsMiddleCell = words[0].some(
-            (letter) => letter.row === 7 && letter.col === 7
+            (letter) => letter.row === 7 && letter.col === 7,
           );
           const isHorizontal = words[0].every((letter) => letter.row === 7);
           const startsAtMiddleAndGoesRight =
@@ -287,7 +287,7 @@ wss.on("connection", (ws) => {
         }
 
         const allWords = goodWords.map((word) =>
-          word.map((letter) => letter.letter).join("")
+          word.map((letter) => letter.letter).join(""),
         );
 
         validateWords(allWords, room.language)
@@ -299,10 +299,11 @@ wss.on("connection", (ws) => {
 
             if (validWords.length === allWords.length) {
               const score = calculateScore(goodWords);
+
               player.score += score;
               const unConfirmeLetters = room.allLetters.filter(
                 (letter) =>
-                  letter.place.startsWith("board") && !letter.confirmed
+                  letter.place.startsWith("board") && !letter.confirmed,
               );
               if (unConfirmeLetters.length === 7) {
                 player.score += 50;
@@ -325,7 +326,7 @@ wss.on("connection", (ws) => {
               //Check if game ends
               if (
                 room.allLetters.filter(
-                  (letter) => letter.place === `player-${data.player}`
+                  (letter) => letter.place === `player-${data.player}`,
                 ).length === 0 &&
                 room.allLetters.filter((letter) => letter.place === "bag")
                   .length === 0
@@ -353,7 +354,7 @@ wss.on("connection", (ws) => {
         // Check if thers a letter there already
         if (
           room.allLetters.find(
-            (l) => l.place === `board-${rowIndex}-${colIndex}`
+            (l) => l.place === `board-${rowIndex}-${colIndex}`,
           )
         ) {
           break;
@@ -363,7 +364,7 @@ wss.on("connection", (ws) => {
 
         if (desiredLetter) {
           theLetter.points = room.allLetters.filter(
-            (l) => l.letter === desiredLetter
+            (l) => l.letter === desiredLetter,
           )[0].points;
 
           theLetter.letter = desiredLetter;
@@ -402,7 +403,7 @@ wss.on("connection", (ws) => {
           break;
         }
         const playerLetters = room.allLetters.filter(
-          (letter) => letter.place === `player-${player.name}`
+          (letter) => letter.place === `player-${player.name}`,
         );
 
         shuffle(playerLetters);
@@ -410,7 +411,7 @@ wss.on("connection", (ws) => {
           JSON.stringify({
             type: "update-letters",
             letters: playerLetters,
-          })
+          }),
         );
         break;
       case "surrender":

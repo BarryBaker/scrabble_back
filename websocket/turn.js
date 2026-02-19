@@ -1,7 +1,7 @@
 const { calculateScore } = require("../calcScore");
 const { validateWords } = require("../hunspell");
 const { getNextPlayer, removeRoomById } = require("../utils");
-const { bot_put_letters } = require("../bot");
+const { bot_turn } = require("../bot");
 const { buildBoard } = require("../gameTools");
 const { gather_words } = require("./turnUtils");
 
@@ -16,9 +16,10 @@ function turn(room, player) {
 
       if (validWords.length === allWords.length) {
         const score = calculateScore(goodWords);
+        console.log("--------", goodWords);
         player.score += score;
         const unConfirmeLetters = room.allLetters.filter(
-          (letter) => letter.place.startsWith("board") && !letter.confirmed
+          (letter) => letter.place.startsWith("board") && !letter.confirmed,
         );
         if (unConfirmeLetters.length === 7) {
           player.score += 50;
@@ -41,7 +42,7 @@ function turn(room, player) {
         //Check if game ends
         if (
           room.allLetters.filter(
-            (letter) => letter.place === `player-${player.name}`
+            (letter) => letter.place === `player-${player.name}`,
           ).length === 0 &&
           room.allLetters.filter((letter) => letter.place === "bag").length ===
             0
@@ -67,7 +68,7 @@ function turn(room, player) {
           room.playerInTurn = nextplayer;
           room.fillLetters(player);
           if (nextplayer === "bot") {
-            bot_put_letters(room);
+            bot_turn(room);
           }
         }
       } else {

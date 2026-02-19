@@ -1,6 +1,7 @@
 let board = require("./initialBoard");
 
 function calculateScore(words) {
+  // console.log(words);
   let totalScore = 0;
 
   for (let word of words) {

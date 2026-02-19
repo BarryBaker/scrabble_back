@@ -26,7 +26,7 @@ const { surrender } = require("./websocket/surrender");
 
 const { changeLetters } = require("./websocket/changeLetters");
 
-const { bot_put_letters } = require("./bot");
+const { bot_turn } = require("./bot");
 const { checkWordWithHunspell } = require("./hunspell");
 // Call the Python script
 
@@ -80,7 +80,7 @@ wss.on("connection", (ws) => {
             type: "new-player",
             name: solo_player.name,
             roomId: new_solo_room.roomId,
-          })
+          }),
         );
 
         new_solo_room.broadcast({
@@ -94,13 +94,13 @@ wss.on("connection", (ws) => {
         if (new_solo_room.playerInTurn === "bot") {
           const bp = new_solo_room.players.find((p) => p.name === "bot");
 
-          bot_put_letters(new_solo_room);
+          bot_turn(new_solo_room);
         }
         break;
 
       case "create-game":
         rooms.push(
-          new Game(roomId, name || `Room ${roomId}`, data.playerCnt, data.lang)
+          new Game(roomId, name || `Room ${roomId}`, data.playerCnt, data.lang),
         );
         ws.send(JSON.stringify({ type: "game-created" }));
         break;
@@ -122,7 +122,7 @@ wss.on("connection", (ws) => {
             type: "new-player",
             name: newPlayer.name,
             roomId: room.roomId,
-          })
+          }),
         );
 
         if (room.players.length === room.requiredPlayers) {
@@ -142,7 +142,7 @@ wss.on("connection", (ws) => {
             JSON.stringify({
               type: "start-game",
               roomId: room.roomId,
-            })
+            }),
           );
 
           room.broadcast({
@@ -208,7 +208,7 @@ wss.on("connection", (ws) => {
         // Check if thers a letter there already
         if (
           room.allLetters.find(
-            (l) => l.place === `board-${rowIndex}-${colIndex}`
+            (l) => l.place === `board-${rowIndex}-${colIndex}`,
           )
         ) {
           break;
@@ -218,7 +218,7 @@ wss.on("connection", (ws) => {
 
         if (desiredLetter) {
           theLetter.points = room.allLetters.filter(
-            (l) => l.letter === desiredLetter
+            (l) => l.letter === desiredLetter,
           )[0].points;
 
           theLetter.letter = desiredLetter;
@@ -237,7 +237,7 @@ wss.on("connection", (ws) => {
         changeLetters(room, player);
 
         if (room.playerInTurn === "bot") {
-          bot_put_letters(room);
+          bot_turn(room);
         }
 
       case "shuffle":
@@ -245,7 +245,7 @@ wss.on("connection", (ws) => {
           break;
         }
         const playerLetters = room.allLetters.filter(
-          (letter) => letter.place === `player-${player.name}`
+          (letter) => letter.place === `player-${player.name}`,
         );
 
         shuffle(playerLetters);
@@ -253,13 +253,13 @@ wss.on("connection", (ws) => {
           JSON.stringify({
             type: "update-letters",
             letters: playerLetters,
-          })
+          }),
         );
         break;
       case "surrender":
         surrender(room, player);
         if (room.playerInTurn === "bot") {
-          bot_put_letters(room);
+          bot_turn(room);
         }
         ``;
     }
