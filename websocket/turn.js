@@ -1,7 +1,7 @@
 const { calculateScore } = require("../calcScore");
 const { validateWords } = require("../hunspell");
 const { getNextPlayer, removeRoomById } = require("../utils");
-const { bot_turn } = require("../bot");
+const { bot_turn } = require("../bot/bot");
 const { buildBoard } = require("../gameTools");
 const { gather_words } = require("./turnUtils");
 

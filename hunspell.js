@@ -14,7 +14,7 @@ function checkWordWithHunspell(word, language = "hu_HU") {
           const isCorrect = stdout.includes("*") || stdout.includes("+");
           resolve(isCorrect);
         }
-      }
+      },
     );
   });
 }

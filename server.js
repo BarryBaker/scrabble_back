@@ -26,7 +26,7 @@ const { surrender } = require("./websocket/surrender");
 
 const { changeLetters } = require("./websocket/changeLetters");
 
-const { bot_turn } = require("./bot");
+const { bot_turn } = require("./bot/bot");
 const { checkWordWithHunspell } = require("./hunspell");
 // Call the Python script
 
@@ -269,6 +269,6 @@ server.listen(PORT, () => {
   console.log(`Server is listening on port ${PORT}`);
 });
 
-checkWordWithHunspell("apol", "hu_HU").then((e) => {
+checkWordWithHunspell("AA", "en_GB").then((e) => {
   console.log(e);
 });
