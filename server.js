@@ -214,17 +214,21 @@ wss.on("connection", (ws) => {
           break;
         }
 
-        theLetter.place = `board-${rowIndex}-${colIndex}`;
-
         if (desiredLetter) {
-          theLetter.points = room.allLetters.filter(
+          const matchingLetter = room.allLetters.filter(
             (l) => l.letter === desiredLetter,
-          )[0].points;
+          )[0];
 
+          if (!matchingLetter) {
+            break;
+          }
+
+          theLetter.points = matchingLetter.points;
           theLetter.letter = desiredLetter;
 
           // theLetter["isWid"] = true;
         }
+        theLetter.place = `board-${rowIndex}-${colIndex}`;
         room.sendLetters();
 
         room.broadcast({
