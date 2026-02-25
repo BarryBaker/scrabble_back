@@ -12,11 +12,11 @@ function turn(room, player) {
 
   validateWords(allWords, room.language)
     .then((validWords) => {
-      console.log(allWords, validWords);
+      // console.log(allWords, validWords);
 
       if (validWords.length === allWords.length) {
         const score = calculateScore(goodWords);
-        console.log("--------", goodWords);
+
         player.score += score;
         const unConfirmeLetters = room.allLetters.filter(
           (letter) => letter.place.startsWith("board") && !letter.confirmed,

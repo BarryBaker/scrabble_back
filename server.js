@@ -269,6 +269,6 @@ server.listen(PORT, () => {
   console.log(`Server is listening on port ${PORT}`);
 });
 
-checkWordWithHunspell("AA", "en_GB").then((e) => {
-  console.log(e);
-});
+// checkWordWithHunspell("AA", "en_GB").then((e) => {
+//   console.log(e);
+// });

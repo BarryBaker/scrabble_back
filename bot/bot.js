@@ -18,7 +18,6 @@ const {
 const { calculateScore } = require("../calcScore");
 // const dawg = new DAWGHelper();
 dawgHelper.initialize();
-console.log(dawgHelper.isValidWord("aa"));
 function letters_to_string(letters) {
   return letters.map((l) => l.letter).join("");
 }
@@ -42,7 +41,7 @@ function bot_turn(room) {
   const rack_letters = room.allLetters.filter(
     (letter) => letter.place === `player-bot`,
   );
-  // console.log(rack_letters);
+
   const isBoardEmpty = board.every((row) =>
     row.every((cell) => cell.id === null),
   );
@@ -65,15 +64,11 @@ function bot_turn(room) {
       alphabet_en_GB,
       dawgHelper,
     );
-  console.log(
-    valid_letters_at_interfering,
-    valid_letters_at_interfering_vertical,
-  );
   // console.log(
-  //   anchors_vertical,
-  //   interfering_vertical,
+  //   valid_letters_at_interfering,
   //   valid_letters_at_interfering_vertical,
   // );
+
   let words;
   if (isBoardEmpty) {
     words = extend_right(
@@ -86,104 +81,76 @@ function bot_turn(room) {
     );
   } else {
     const all_words = [];
-    for (const [anchor_row, anchor_col] of anchors) {
-      let limit = Math.min(
-        count_empty_left(board, anchor_row, anchor_col),
-        rack_letters.length,
-      );
-      const prefix = build_left_prefix(board, anchor_row, anchor_col);
-      const anchor_words = extend_right(
-        anchor_row,
-        anchor_col,
-        rack_letters,
-        board,
-        prefix,
-        valid_letters_at_interfering,
-      );
-      all_words.push(...anchor_words);
-      // Left extensions are handled in the extend_right function,
-      if (limit > 0) {
-        for (let i = 1; i <= limit; i++) {
-          const left_prefixes = extend_left(
-            anchor_row,
-            anchor_col,
-            i,
-            rack_letters,
-            valid_letters_at_interfering,
-          );
-          // console.log(left_prefixes);
-          for (const [left_prefix, new_rack] of left_prefixes) {
-            const extended_anchor_words = extend_right(
+    const processAnchors = (
+      anchorList,
+      boardToUse,
+      validLettersMap,
+      isVertical = false,
+    ) => {
+      const results = [];
+      for (const [anchor_row, anchor_col] of anchorList) {
+        const limit = Math.min(
+          count_empty_left(boardToUse, anchor_row, anchor_col),
+          rack_letters.length,
+        );
+        const prefix = build_left_prefix(boardToUse, anchor_row, anchor_col);
+        const anchor_words = extend_right(
+          anchor_row,
+          anchor_col,
+          rack_letters,
+          boardToUse,
+          prefix,
+          validLettersMap,
+          isVertical,
+        );
+        results.push(...anchor_words);
+        if (limit > 0) {
+          for (let i = 1; i <= limit; i++) {
+            const left_prefixes = extend_left(
               anchor_row,
               anchor_col,
-              new_rack,
-              board,
-              left_prefix,
-              valid_letters_at_interfering,
+              i,
+              rack_letters,
+              validLettersMap,
             );
-            all_words.push(...extended_anchor_words);
+            for (const [left_prefix, new_rack] of left_prefixes) {
+              const extended_anchor_words = extend_right(
+                anchor_row,
+                anchor_col,
+                new_rack,
+                boardToUse,
+                left_prefix,
+                validLettersMap,
+                isVertical,
+              );
+              results.push(...extended_anchor_words);
+            }
           }
         }
       }
-    }
-    for (const [anchor_row, anchor_col] of anchors_vertical) {
-      let limit = Math.min(
-        count_empty_left(transposed_board, anchor_row, anchor_col),
-        rack_letters.length,
-      );
-      const prefix = build_left_prefix(
+      return results;
+    };
+
+    all_words.push(
+      ...processAnchors(anchors, board, valid_letters_at_interfering, false),
+    );
+    all_words.push(
+      ...processAnchors(
+        anchors_vertical,
         transposed_board,
-        anchor_row,
-        anchor_col,
-      );
-      const anchor_words = extend_right(
-        anchor_row,
-        anchor_col,
-        rack_letters,
-        transposed_board,
-        prefix,
         valid_letters_at_interfering_vertical,
         true,
-      );
-      all_words.push(...anchor_words);
-      if (limit > 0) {
-        for (let i = 1; i <= limit; i++) {
-          const left_prefixes = extend_left(
-            anchor_row,
-            anchor_col,
-            i,
-            rack_letters,
-            valid_letters_at_interfering_vertical,
-          );
-          // console.log(left_prefixes);
-          for (const [left_prefix, new_rack] of left_prefixes) {
-            const extended_anchor_words = extend_right(
-              anchor_row,
-              anchor_col,
-              new_rack,
-              transposed_board,
-              left_prefix,
-              valid_letters_at_interfering_vertical,
-              true,
-            );
-            all_words.push(...extended_anchor_words);
-          }
-        }
-      }
-    }
+      ),
+    );
     words = all_words;
-    // console.log(words);
+    // console.log(words.length, "potential words found");
     if (words.length === 0) {
       if (
         room.allLetters.filter((letter) => letter.place === "bag").length === 0
       ) {
         surrender(room, botPlayer);
       } else {
-        const nextplayer = getNextPlayer(botPlayer.name, room.players);
-        room.broadcast({
-          type: "turn",
-          player: nextplayer,
-        });
+        changeLetters(room, botPlayer);
       }
       return;
     }
@@ -260,6 +227,9 @@ function bot_turn(room) {
       player: nextplayer,
     });
     room.fillLetters(botPlayer);
+    if (nextplayer === "bot") {
+      bot_turn(room);
+    }
     return words; // return for callers/tests; behavior can be adapted later
   }
 }

@@ -1,12 +1,12 @@
 function hasIsolatedLetters(allLetters) {
   const boardSize = 15;
   const board = Array.from({ length: boardSize }, () =>
-    Array(boardSize).fill(null)
+    Array(boardSize).fill(null),
   );
 
   // Place the letters on the board
   const boardLetters = allLetters.filter((letter) =>
-    letter.place.startsWith("board")
+    letter.place.startsWith("board"),
   );
   for (let letterObj of boardLetters) {
     const [_, row, col] = letterObj.place.split("-");
@@ -36,7 +36,7 @@ function getNextPlayer(currentPlayerName, players) {
   const activePlayers = players.filter((player) => !player.surrendered);
 
   const currentIndex = activePlayers.findIndex(
-    (player) => player.name === currentPlayerName
+    (player) => player.name === currentPlayerName,
   );
   const nextIndex = (currentIndex + 1) % activePlayers.length;
 

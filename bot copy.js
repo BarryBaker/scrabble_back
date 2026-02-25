@@ -97,7 +97,7 @@ function bot_turn(room) {
   const isBoardEmpty = convverted_board.every((row) =>
     row.every((cell) => cell === ""),
   );
-  console.log(rack_letters);
+  // console.log(rack_letters);
 
   if (isBoardEmpty) {
     const words = generateRackWords(rack_letters);
