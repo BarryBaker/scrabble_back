@@ -158,12 +158,12 @@ function bot_turn(room) {
   // console.log(words);
   const pointsArray = words.map((w) => calculateScore([w]));
 
-  console.log(
-    words.map((w) => ({
-      word: w.map((letterObj) => letterObj.letter).join(""),
-      score: pointsArray[words.indexOf(w)],
-    })),
-  );
+  // console.log(
+  //   words.map((w) => ({
+  //     word: w.map((letterObj) => letterObj.letter).join(""),
+  //     score: pointsArray[words.indexOf(w)],
+  //   })),
+  // );
 
   const maxPoints = Math.max(...pointsArray);
   const highest_word = words[pointsArray.findIndex((p) => p === maxPoints)];
