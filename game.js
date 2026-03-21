@@ -11,7 +11,7 @@ class Game {
     this.requiredPlayers = requiredPlayers;
     this.players = [];
     this.allLetters = JSON.parse(
-      JSON.stringify(originalAllLetters[`letters_${language}`])
+      JSON.stringify(originalAllLetters[`letters_${language}`]),
     );
     this.playerInTurn = null;
     this.lastPacked = [];
@@ -27,7 +27,7 @@ class Game {
   }
   fillLetters(player) {
     const playerLetters = this.allLetters.filter(
-      (letter) => letter.place === `player-${player.name}`
+      (letter) => letter.place === `player-${player.name}`,
     );
     const lettersToFill = 7 - playerLetters.length;
     const newLetters = this.allLetters
@@ -39,9 +39,9 @@ class Game {
         JSON.stringify({
           type: "update-letters",
           letters: this.allLetters.filter(
-            (letter) => letter.place === `player-${player.name}`
+            (letter) => letter.place === `player-${player.name}`,
           ),
-        })
+        }),
       );
     }
     this.broadcast({
@@ -64,9 +64,9 @@ class Game {
           JSON.stringify({
             type: "update-letters",
             letters: this.allLetters.filter(
-              (letter) => letter.place === `player-${player.name}`
+              (letter) => letter.place === `player-${player.name}`,
             ),
-          })
+          }),
         );
       }
     });
@@ -112,7 +112,7 @@ class Game {
 
     this.players.forEach((player) => {
       const playerLetterPoints = playersLetterPoints.find(
-        (p) => p.name === player.name
+        (p) => p.name === player.name,
       ).letterPoints;
       player.score -= playerLetterPoints;
     });
@@ -120,7 +120,7 @@ class Game {
     if (winner) {
       const totalRemainingPoints = playersLetterPoints.reduce(
         (sum, player) => sum + player.letterPoints,
-        0
+        0,
       );
       const winnerPlayer = this.players.find((p) => p.name === winner);
       winnerPlayer.score += totalRemainingPoints;

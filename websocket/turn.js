@@ -9,6 +9,7 @@ const boardSize = 15; // Assuming a 15x15 Scrabble board
 
 function turn(room, player) {
   const { goodWords, allWords } = gather_words(room, player);
+  console.log(goodWords, allWords);
 
   validateWords(allWords, room.language)
     .then((validWords) => {
@@ -61,13 +62,14 @@ function turn(room, player) {
             board: buildBoard(room.allLetters),
           });
           const nextplayer = getNextPlayer(player.name, room.players);
+
           room.broadcast({
             type: "turn",
             player: nextplayer,
           });
           room.playerInTurn = nextplayer;
           room.fillLetters(player);
-          if (nextplayer === "bot") {
+          if (nextplayer === "Mr. Scrabble") {
             bot_turn(room);
           }
         }

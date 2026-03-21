@@ -29,7 +29,7 @@ function bot_turn(room) {
     row.map((cell) => cell.letter || ""),
   );
 
-  const botPlayer = room.players.find((p) => p.name === "bot");
+  const botPlayer = room.players.find((p) => p.name === "Mr. Scrabble");
 
   const transposed_board = board[0].map((_, colIndex) =>
     board.map((row) => row[colIndex]),
@@ -39,7 +39,7 @@ function bot_turn(room) {
   );
   // console.log(transposed_board);
   const rack_letters = room.allLetters.filter(
-    (letter) => letter.place === `player-bot`,
+    (letter) => letter.place === `player-Mr. Scrabble`,
   );
 
   const isBoardEmpty = board.every((row) =>
@@ -205,8 +205,8 @@ function bot_turn(room) {
     }, {}),
   });
   if (
-    room.allLetters.filter((letter) => letter.place === `player-bot`).length ===
-      0 &&
+    room.allLetters.filter((letter) => letter.place === `player-Mr. Scrabble`)
+      .length === 0 &&
     room.allLetters.filter((letter) => letter.place === "bag").length === 0
   ) {
     room.endGame(botPlayer.name);
@@ -227,7 +227,7 @@ function bot_turn(room) {
       player: nextplayer,
     });
     room.fillLetters(botPlayer);
-    if (nextplayer === "bot") {
+    if (nextplayer === "Mr. Scrabble") {
       bot_turn(room);
     }
     return words; // return for callers/tests; behavior can be adapted later

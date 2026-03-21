@@ -29,6 +29,7 @@ function collectWordsInDirection(newboard, isHorizontal) {
 }
 
 function gather_words(room, player) {
+ 
   const newboard = Array.from({ length: boardSize }, () =>
     Array(boardSize).fill(null)
   );
