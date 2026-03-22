@@ -68,7 +68,7 @@ function gather_words(room, player) {
       classifiedWords.onlyUnconfirmed.push(word);
     }
   }
-
+// console.log(classifiedWords)
   if (
     (classifiedWords.onlyConfirmed.length > 0 ||
       classifiedWords.mixed.length > 0) &&

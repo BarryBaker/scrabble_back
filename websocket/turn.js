@@ -8,8 +8,11 @@ const { gather_words } = require("./turnUtils");
 const boardSize = 15; // Assuming a 15x15 Scrabble board
 
 function turn(room, player) {
-  const { goodWords, allWords } = gather_words(room, player);
-  console.log(goodWords, allWords);
+  const result = gather_words(room, player);
+  if (!result) return;
+  
+  const { goodWords, allWords } = result;
+ 
 
   validateWords(allWords, room.language)
     .then((validWords) => {
