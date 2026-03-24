@@ -210,7 +210,7 @@ function bot_turn(room) {
     room.allLetters.filter((letter) => letter.place === "bag").length === 0
   ) {
     room.endGame(botPlayer.name);
-    // removeRoomById(rooms, room.roomId);
+    removeRoomById( room.roomId);
   } else {
     room.allLetters.forEach((letter) => {
       if (letter.place.startsWith("board")) {

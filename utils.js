@@ -1,3 +1,7 @@
+const { rooms } = require('./state');
+
+
+
 function hasIsolatedLetters(allLetters) {
   const boardSize = 15;
   const board = Array.from({ length: boardSize }, () =>
@@ -51,14 +55,17 @@ function shuffle(items) {
 }
 
 function remainingLetters(letters) {
+
   return letters.filter((letter) => letter.place === "bag");
 }
 
-function removeRoomById(roomsArray, roomId) {
-  const index = roomsArray.findIndex((room) => room.roomId === roomId);
+function removeRoomById( roomId) {
+
+  const index = rooms.findIndex((room) => room.roomId === roomId);
   if (index !== -1) {
-    roomsArray.splice(index, 1); // Removes the element in place
+    rooms.splice(index, 1); // Removes the element in place
   }
+ 
 }
 
 module.exports = {

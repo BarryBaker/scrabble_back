@@ -52,7 +52,7 @@ function turn(room, player) {
             0
         ) {
           room.endGame(player.name);
-          removeRoomById(rooms, room.roomId);
+          removeRoomById( room.roomId);
         } else {
           room.allLetters.forEach((letter) => {
             if (letter.place.startsWith("board")) {

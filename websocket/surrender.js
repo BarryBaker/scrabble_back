@@ -1,4 +1,4 @@
-const { getNextPlayer } = require("../utils");
+const { getNextPlayer,removeRoomById } = require("../utils");
 const { someUnconfirmed } = require("../gameTools");
 
 function surrender(room, player) {
@@ -8,7 +8,7 @@ function surrender(room, player) {
   player.surrendered = true;
   if (room.players.every((p) => p.surrendered)) {
     room.endGame();
-    // removeRoomById(rooms, room.roomId);
+    removeRoomById( room.roomId);
     return;
   }
 

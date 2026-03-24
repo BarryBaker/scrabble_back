@@ -16,6 +16,7 @@ class Game {
     this.playerInTurn = null;
     this.lastPacked = [];
     this.invalid = [];
+    this.isOn=false
     shuffle(this.allLetters);
   }
 
@@ -72,6 +73,7 @@ class Game {
     });
   }
   startGame() {
+    this.isOn=true
     shuffle(this.players);
 
     this.players.forEach((player) => this.fillLetters(player));
@@ -79,6 +81,22 @@ class Game {
     this.playerInTurn = this.players[firstToAct].name;
 
     this.broadcast({ type: "start-game", roomId: this.roomId });
+    this.players.forEach((player) => {
+      if (player.ws) {
+      player.ws.send(
+        JSON.stringify({
+        type: "new-player",
+        name: player.name,
+        roomId: this.roomId,
+        roomName: this.roomName,
+        }),
+      );
+      }
+    });
+      this.broadcast({
+            type: "players",
+            players: this.players.map((p) => p.name),
+          });
     this.broadcast({ type: "turn", player: this.players[firstToAct].name });
     this.playerInTurn = this.players[firstToAct].name;
 
@@ -135,6 +153,7 @@ class Game {
     this.broadcast({
       type: "end-game",
     });
+    this.isOn = false;
   }
   packBackLetters(playerName) {
     this.allLetters.forEach((letter) => {
@@ -153,23 +172,23 @@ class Game {
     this.sendLetters();
   }
 
-  saveState() {
-    const state = {
-      players: this.players,
-      allLetters: this.allLetters,
-      playerInTurn: this.playerInTurn,
-      lastPacked: this.lastPacked,
-    };
-    fs.writeFileSync("game_state.json", JSON.stringify(state, null, 2));
-  }
+  // saveState() {
+  //   const state = {
+  //     players: this.players,
+  //     allLetters: this.allLetters,
+  //     playerInTurn: this.playerInTurn,
+  //     lastPacked: this.lastPacked,
+  //   };
+  //   fs.writeFileSync("game_state.json", JSON.stringify(state, null, 2));
+  // }
 
-  restoreState() {
-    const state = JSON.parse(fs.readFileSync("game_state.json", "utf8"));
-    this.players = state.players;
-    this.allLetters = state.allLetters;
-    this.playerInTurn = state.playerInTurn;
-    this.lastPacked = state.lastPacked;
-  }
+  // restoreState() {
+  //   const state = JSON.parse(fs.readFileSync("game_state.json", "utf8"));
+  //   this.players = state.players;
+  //   this.allLetters = state.allLetters;
+  //   this.playerInTurn = state.playerInTurn;
+  //   this.lastPacked = state.lastPacked;
+  // }
 }
 
 module.exports = Game;
