@@ -93,10 +93,23 @@ function broadcastAvailableRooms() {
 // Function to check words using hunspell
 
 wss.on("connection", (ws) => {
+  
   addTrackedConnection(ws);
 
   ws.on("close", () => {
+    const connection = Array.from(trackedConnections).find(c => c.ws === ws);
+  if (connection && connection.roomId) {
+    const room = rooms.find(r => r.roomId === connection.roomId);
+    console.log('connection in room',room.playerInTurn)
+    // if (room) {
+    //   const playerIndex = room.players.findIndex(p => p.name === connection.name);
+    //   if (playerIndex !== -1) {
+    //     room.players.splice(playerIndex, 1);
+    //   }
+    // }
+  }
     removeTrackedConnection(ws);
+   
   });
   console.log("Client connected:", {
     remoteAddress: ws._socket?.remoteAddress,
@@ -115,6 +128,8 @@ wss.on("connection", (ws) => {
     }),
   );
   ws.on("message", (message) => {
+        console.log(rooms.map(room => ({ roomId: room.roomId, playerInTurn: room.playerInTurn })));
+
     const data = JSON.parse(message);
     console.log(data);
     const room = rooms.find((r) => r.roomId === Number(data.roomId));
@@ -225,6 +240,7 @@ wss.on("connection", (ws) => {
 
         break;
       case "reconnect":
+        
         if (player) {
           player.ws = ws; // Reassign the WebSocket connectionn
           updateTrackedConnection(ws, {
@@ -305,6 +321,7 @@ wss.on("connection", (ws) => {
             (l) => l.place === `board-${rowIndex}-${colIndex}`,
           )
         ) {
+         
           break;
         }
 

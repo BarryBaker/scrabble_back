@@ -226,6 +226,7 @@ function bot_turn(room) {
       type: "turn",
       player: nextplayer,
     });
+     room.playerInTurn = nextplayer;
     room.fillLetters(botPlayer);
     if (nextplayer === "Mr. Scrabble") {
       bot_turn(room);
