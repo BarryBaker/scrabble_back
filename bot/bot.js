@@ -9,7 +9,7 @@ const { alphabet_en_GB, letters_en_GB ,alphabet_nl_NL, letters_nl_NL} = require(
 const {} = require("../letters");
 const { extend_right } = require("./extend_right");
 const { extend_left } = require("./extend_left");
-const { getNextPlayer, remainingLetters } = require("../utils");
+const { getNextPlayer, removeRoomById } = require("../utils");
 const {
   find_anchor_cells,
   find_interfering_cells,
@@ -26,7 +26,11 @@ function letters_to_string(letters) {
 }
 
 function bot_turn(room) {
-
+  const language = room.language || "en_GB";
+  const isNL = language === "nl_NL";
+  const activeDawgHelper = isNL ? dawgHelperNL : dawgHelper;
+  const activeAlphabet = isNL ? alphabet_nl_NL : alphabet_en_GB;
+  const activeLetters = isNL ? letters_nl_NL : letters_en_GB;
   const board = buildBoard(room.allLetters);
   // console.log(board);
   const converted_board = board.map((row) =>
@@ -54,8 +58,8 @@ function bot_turn(room) {
   const valid_letters_at_interfering = find_valid_letters_for_interfering_cells(
     converted_board,
     interfering,
-    alphabet_en_GB,
-   dawgHelper
+    activeAlphabet,
+    activeDawgHelper,
   );
   const anchors_vertical = find_anchor_cells(converted_transposed_board);
   const interfering_vertical = find_interfering_cells(
@@ -65,8 +69,8 @@ function bot_turn(room) {
     find_valid_letters_for_interfering_cells(
       converted_transposed_board,
       interfering_vertical,
-      alphabet_en_GB,
-      dawgHelper
+      activeAlphabet,
+      activeDawgHelper,
     );
   // console.log(
   //   valid_letters_at_interfering,
@@ -75,6 +79,7 @@ function bot_turn(room) {
 
   let words;
   if (isBoardEmpty) {
+   
     words = extend_right(
       7,
       7,
@@ -82,9 +87,13 @@ function bot_turn(room) {
       board,
       [],
       valid_letters_at_interfering,
-   
+      false,
+      activeDawgHelper,
+      activeAlphabet,
+      activeLetters,
     );
   } else {
+    //  console.log(rack_letters)
     const all_words = [];
     const processAnchors = (
       anchorList,
@@ -107,6 +116,9 @@ function bot_turn(room) {
           prefix,
           validLettersMap,
           isVertical,
+          activeDawgHelper,
+          activeAlphabet,
+          activeLetters,
         );
         results.push(...anchor_words);
         if (limit > 0) {
@@ -117,7 +129,9 @@ function bot_turn(room) {
               i,
               rack_letters,
               validLettersMap,
-            
+              activeDawgHelper,
+              activeAlphabet,
+              activeLetters,
             );
             for (const [left_prefix, new_rack] of left_prefixes) {
               const extended_anchor_words = extend_right(
@@ -128,6 +142,9 @@ function bot_turn(room) {
                 left_prefix,
                 validLettersMap,
                 isVertical,
+                activeDawgHelper,
+                activeAlphabet,
+                activeLetters,
               );
               results.push(...extended_anchor_words);
             }
@@ -182,7 +199,7 @@ function bot_turn(room) {
       if (letterObj.isWild) {
         room.allLetters[matchIdx].letter = letterObj.letter;
         const entry =
-          letters_en_GB.find((x) => x.letter === letterObj.letter) || {};
+          activeLetters.find((x) => x.letter === letterObj.letter) || {};
         room.allLetters[matchIdx].points = entry.points || 0;
       }
     }

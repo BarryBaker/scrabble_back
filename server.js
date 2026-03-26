@@ -176,7 +176,7 @@ wss.on("connection", (ws) => {
           break;
         }
         
-        new_solo_room = new Game(roomId, name || `Room ${roomId}`, 2, 'en_GB');
+        new_solo_room = new Game(roomId, name || `Room ${roomId}`, 2, data.lang);
         rooms.push(new_solo_room);
       
 

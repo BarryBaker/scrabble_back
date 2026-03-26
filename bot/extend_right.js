@@ -1,7 +1,9 @@
 const { dawgHelper } = require("../DAWGHelper");
-const { alphabet_en_GB, letters_en_GB,alphabet_nl_NL, letters_nl_NL } = require("../letters");
+const { dawgHelperNL } = require("../DAWGHelper_NL");
+const { alphabet_en_GB, letters_en_GB, alphabet_nl_NL, letters_nl_NL } = require("../letters");
 
 dawgHelper.initialize();
+dawgHelperNL.initialize();
 
 function letters_to_string(letters) {
   return letters.map((l) => l.letter).join("");
@@ -15,7 +17,9 @@ function extend_right(
   prefix,
   valid_letters_at_interfering,
   transposed = false,
-  
+  activeDawgHelper,
+  alphabet,
+  letters,
 ) {
   const results = [];
   const seen = new Set();
@@ -59,13 +63,13 @@ function extend_right(
     }
 
     const nextLetters =
-      dawgHelper.getPossibleNextLetters(letters_to_string(prefix)) || [];
+      activeDawgHelper.getPossibleNextLetters(letters_to_string(prefix)) || [];
     for (let i = 0; i < rackArr.length; i++) {
       const letter = rackArr[i];
       const newRack = rackArr.slice(0, i).concat(rackArr.slice(i + 1));
       // If this rack slot is a blank (empty string), try all letters
       if (letter.isWild) {
-        for (const sub of alphabet_en_GB) {
+        for (const sub of alphabet) {
           if (
             !nextLetters.includes(sub) ||
             (valid_letters_at_interfering.has(`${row},${col}`) &&
@@ -74,7 +78,7 @@ function extend_right(
             continue;
 
           letter.letter = sub;
-          const entry = letters_en_GB.find((x) => x.letter === sub) || {};
+          const entry = letters.find((x) => x.letter === sub) || {};
           letter.points = entry.points || null;
 
           const newPrefix = prefix.concat(letter);
@@ -87,7 +91,7 @@ function extend_right(
           // if (dawgHelper.isValidWord(letters_to_string(newPrefix)))
           //   console.log();
           if (
-            dawgHelper.isValidWord(letters_to_string(newPrefix)) &&
+            activeDawgHelper.isValidWord(letters_to_string(newPrefix)) &&
             !nextCellOccupied
           )
             addWord(newPrefix);
@@ -112,7 +116,7 @@ function extend_right(
           board[row][col + 1] &&
           board[row][col + 1].id !== null;
         if (
-          dawgHelper.isValidWord(letters_to_string(newPrefix)) &&
+          activeDawgHelper.isValidWord(letters_to_string(newPrefix)) &&
           !nextCellOccupied
         )
           addWord(newPrefix);
