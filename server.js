@@ -175,8 +175,10 @@ wss.on("connection", (ws) => {
         if (name === "Mr. Scrabble") {
           break;
         }
-        new_solo_room = new Game(roomId, name || `Room ${roomId}`, 2, "en_GB");
+        
+        new_solo_room = new Game(roomId, name || `Room ${roomId}`, 2, 'en_GB');
         rooms.push(new_solo_room);
+      
 
         const solo_player = {
           name: name || `Player`,

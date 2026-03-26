@@ -2,6 +2,11 @@
 // console.log(dawgHelper.getPossibleNextLetters("SCRABBL"));
 // console.log(dawgHelper.getPossibleNextLetters(""));
 
+// const { dawgHelper } = require("../DAWGHelper");
+// const { dawgHelperNL } = require("../DAWGHelper_NL");
+
+// dawgHelper.initialize();
+// dawgHelperNL.initialize();
 function find_anchor_cells(converted_board, rows = 15, cols = 15) {
   /**
    * Find all horizontal anchor cells on the board.
@@ -139,12 +144,14 @@ function find_valid_letters_for_interfering_cells(
    * @param {Array<Array<string>>} converted_board - 2D array representing the board state
    * @param {Array<Array<number>>} interfering_cells - Array of [row, col] coordinates of interfering cells
    * @param {Array<Object>} alphabet - Array of letter objects with .letter property
-   * @param {Object} dawgHelper - DAWG helper to validate words
+   * @param {Object} dawgHelper - DAWG helper object for word validation
    * @param {number} rows - Number of rows (default 15)
    * @param {number} cols - Number of columns (default 15)
    * @returns {Map} Map with string keys of the form "row,col" to valid letters: .get("row,col") => ["A", "B", ...]
    */
   const valid_letters_map = new Map();
+
+
 
   for (const [int_row, int_col] of interfering_cells) {
     const valid_letters = [];

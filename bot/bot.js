@@ -4,7 +4,9 @@ const { gather_words } = require("../websocket/turnUtils");
 const { surrender } = require("../websocket/surrender");
 const { changeLetters } = require("../websocket/changeLetters");
 const { dawgHelper } = require("../DAWGHelper");
-const { alphabet_en_GB, letters_en_GB } = require("../letters");
+const { dawgHelperNL } = require("../DAWGHelper_NL");
+const { alphabet_en_GB, letters_en_GB ,alphabet_nl_NL, letters_nl_NL} = require("../letters");
+const {} = require("../letters");
 const { extend_right } = require("./extend_right");
 const { extend_left } = require("./extend_left");
 const { getNextPlayer, remainingLetters } = require("../utils");
@@ -18,11 +20,13 @@ const {
 const { calculateScore } = require("../calcScore");
 // const dawg = new DAWGHelper();
 dawgHelper.initialize();
+dawgHelperNL.initialize();
 function letters_to_string(letters) {
   return letters.map((l) => l.letter).join("");
 }
 
 function bot_turn(room) {
+
   const board = buildBoard(room.allLetters);
   // console.log(board);
   const converted_board = board.map((row) =>
@@ -51,7 +55,7 @@ function bot_turn(room) {
     converted_board,
     interfering,
     alphabet_en_GB,
-    dawgHelper,
+   dawgHelper
   );
   const anchors_vertical = find_anchor_cells(converted_transposed_board);
   const interfering_vertical = find_interfering_cells(
@@ -62,7 +66,7 @@ function bot_turn(room) {
       converted_transposed_board,
       interfering_vertical,
       alphabet_en_GB,
-      dawgHelper,
+      dawgHelper
     );
   // console.log(
   //   valid_letters_at_interfering,
@@ -78,6 +82,7 @@ function bot_turn(room) {
       board,
       [],
       valid_letters_at_interfering,
+   
     );
   } else {
     const all_words = [];
@@ -112,6 +117,7 @@ function bot_turn(room) {
               i,
               rack_letters,
               validLettersMap,
+            
             );
             for (const [left_prefix, new_rack] of left_prefixes) {
               const extended_anchor_words = extend_right(

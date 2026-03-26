@@ -1,5 +1,5 @@
 const { dawgHelper } = require("../DAWGHelper");
-const { alphabet_en_GB, letters_en_GB } = require("../letters");
+const { alphabet_en_GB, letters_en_GB,alphabet_nl_NL, letters_nl_NL } = require("../letters");
 
 dawgHelper.initialize();
 
@@ -15,6 +15,7 @@ function extend_right(
   prefix,
   valid_letters_at_interfering,
   transposed = false,
+  
 ) {
   const results = [];
   const seen = new Set();

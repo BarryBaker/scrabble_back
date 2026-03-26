@@ -104,9 +104,14 @@ const alphabet_en_GB = letters_en_GB
   .filter((item) => item.letter !== "")
   .map((item) => item.letter);
 
+  const alphabet_nl_NL = letters_nl_NL
+  .filter((item) => item.letter !== "")
+  .map((item) => item.letter);
+
 module.exports = {
   letters_hu_HU,
   letters_en_GB,
   letters_nl_NL,
   alphabet_en_GB,
+  alphabet_nl_NL,
 };
