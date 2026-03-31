@@ -104,6 +104,14 @@ class Game {
       type: "update-board",
       board: buildBoard(this.allLetters),
     });
+      this.broadcast({
+          type: "update-score",
+          
+          scores: this.players.reduce((acc, player) => {
+            acc[player.name] = player.score;
+            return acc;
+          }, {}),
+        });
   }
   endGame(winner) {
     this.allLetters.forEach((letter) => {

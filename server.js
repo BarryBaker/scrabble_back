@@ -198,27 +198,13 @@ wss.on("connection", (ws) => {
           roomId: new_solo_room.roomId,
           name: solo_player.name,
         });
-        // kesobb meg kellhet hogy megelygen room info
-
-        new_solo_room.broadcast({
-          type: "players",
-          players: new_solo_room.players.map((p) => p.name),
-        });
-        solo_player.ws.send(
-          JSON.stringify({
-            type: "new-player",
-            name: solo_player.name,
-            roomId: new_solo_room.roomId,
-          }),
-        );
+      
         new_solo_room.startGame();
 
         ws.send(JSON.stringify({ type: "game-created" }));
 
         if (new_solo_room.playerInTurn === "Mr. Scrabble") {
-          const bp = new_solo_room.players.find(
-            (p) => p.name === "Mr. Scrabble",
-          );
+         
 
           bot_turn(new_solo_room);
         }
@@ -229,7 +215,7 @@ wss.on("connection", (ws) => {
           new Game(roomId, name || `Room ${roomId}`, data.playerCnt, data.lang),
         );
         broadcastAvailableRooms();
-        // ws.send(JSON.stringify({ type: "game-created" }));
+    
         break;
 
       case "join":
@@ -269,6 +255,7 @@ wss.on("connection", (ws) => {
           ws,
           score: 0,
           surrendered: false,
+        
         };
 
         room.players.push(newPlayer);
@@ -280,14 +267,74 @@ wss.on("connection", (ws) => {
         broadcastAvailableRooms();
 
         if (room.players.length === room.requiredPlayers) {
-         
-          // room.broadcast({
-          //   type: "players",
-          //   players: room.players.map((p) => p.name),
-          // });
           room.startGame();
         }
 
+       else {newPlayer.ws.send(
+           JSON.stringify({
+
+             type: "registered",
+             name: newPlayer.name,
+             roomId: room.roomId,
+             roomName: room.roomName,
+           }),
+         );}
+        break;
+      case "leave-room":
+        // Find the room/player owning this websocket connection.
+        let joinedRoom = null;
+        let joinedPlayer = null;
+
+        for (const existingRoom of rooms) {
+          for (const existingPlayer of existingRoom.players) {
+            if (existingPlayer.ws === ws) {
+              joinedRoom = existingRoom;
+              joinedPlayer = existingPlayer;
+              break;
+            }
+          }
+          if (joinedRoom) break;
+        }
+
+        if (!joinedRoom || !joinedPlayer) {
+          break;
+        }
+
+        if (!joinedRoom.isOn) {
+          const joinedPlayerIndex = joinedRoom.players.findIndex(
+            (p) => p.ws === ws,
+          );
+
+          if (joinedPlayerIndex !== -1) {
+            joinedRoom.players.splice(joinedPlayerIndex, 1);
+          }
+
+          updateTrackedConnection(ws, {
+            roomId: null,
+            name: null,
+          });
+
+          broadcastAvailableRooms();
+          break;
+        }
+
+        joinedRoom.broadcast({
+          type: "room-canceled",
+          // roomId: joinedRoom.roomId,
+          playerName: joinedPlayer.name,
+        });
+
+        joinedRoom.players.forEach((p) => {
+          if (p.ws) {
+            updateTrackedConnection(p.ws, {
+              roomId: null,
+              name: null,
+            });
+          }
+        });
+
+        removeRoomById(joinedRoom.roomId);
+        broadcastAvailableRooms();
         break;
       case "reconnect":
         

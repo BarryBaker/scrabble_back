@@ -20,8 +20,10 @@ function turn(room, player) {
 
       if (validWords.length === allWords.length) {
         const score = calculateScore(goodWords);
+       
 
         player.score += score;
+        console.log(player.score)
         const unConfirmeLetters = room.allLetters.filter(
           (letter) => letter.place.startsWith("board") && !letter.confirmed,
         );
@@ -37,6 +39,7 @@ function turn(room, player) {
 
         room.broadcast({
           type: "update-score",
+          
           scores: room.players.reduce((acc, player) => {
             acc[player.name] = player.score;
             return acc;
