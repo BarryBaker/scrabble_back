@@ -204,7 +204,12 @@ wss.on("connection", (ws) => {
 
       case "create-game":
         rooms.push(
-          new Game(newRoomId, `Room ${newRoomId}`, data.playerCnt, data.lang),
+          new Game(
+            newRoomId,
+            name || `Room ${newRoomId}`,
+            data.playerCnt,
+            data.lang,
+          ),
         );
         broadcastAvailableRooms();
 
