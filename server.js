@@ -32,8 +32,6 @@ const { checkWordWithHunspell } = require("./hunspell");
 
 const { rooms } = require("./state");
 
-
-
 function getAvailableRooms() {
   return rooms
     .filter((room) => room.players.length < room.requiredPlayers)
@@ -88,15 +86,12 @@ app.get("/rooms", (req, res) => {
 });
 
 function broadcastAvailableRooms() {
-  // const availableRooms = getAvailableRooms();
-  // console.log(trackedConnections);
   trackedConnections.forEach((connection) => {
     if (connection.ws.readyState !== WebSocket.OPEN) {
       cleanupDisconnectedWs(connection.ws);
       trackedConnections.delete(connection);
       return;
     }
-
     connection.ws.send(
       JSON.stringify({
         type: "rooms",
@@ -106,8 +101,6 @@ function broadcastAvailableRooms() {
   });
 }
 
-// Function to check words using hunspell
-
 wss.on("connection", (ws) => {
   // const connectionId = Math.random().toString(36).substring(7);
   // console.log(`[${connectionId}] NEW CONNECTION from:`, {
@@ -116,23 +109,26 @@ wss.on("connection", (ws) => {
   //   timestamp: new Date().toISOString()
   // });
   // console.log(`[${connectionId}] Total connections now:`, trackedConnections.size);
-  
+
   addTrackedConnection(ws);
-  
+
   ws.on("close", () => {
-    
-    const connection = Array.from(trackedConnections).find(c => c.ws === ws);
-  
-  if (connection && connection.roomId) {
-    const room = rooms.find(r => r.roomId === connection.roomId);
-   
-    if (room) {
-      const playerIndex = room.players.findIndex(p => p.name === connection.name);
-      if (playerIndex !== -1 && !room.isOn) {
-        room.players.splice(playerIndex, 1);
+    console.log("closing");
+    // console.log(ws.readyState);
+    const connection = Array.from(trackedConnections).find((c) => c.ws === ws);
+
+    if (connection && connection.roomId) {
+      const room = rooms.find((r) => r.roomId === connection.roomId);
+
+      if (room) {
+        const playerIndex = room.players.findIndex(
+          (p) => p.name === connection.name,
+        );
+        if (playerIndex !== -1 && !room.isOn) {
+          room.players.splice(playerIndex, 1);
+        }
       }
     }
-  }
     cleanupDisconnectedWs(ws);
     removeTrackedConnection(ws);
     broadcastAvailableRooms();
@@ -153,35 +149,35 @@ wss.on("connection", (ws) => {
       rooms: getAvailableRooms(),
     }),
   );
+
   ws.on("message", (message) => {
-        console.log(rooms.map(room => ({ roomId: room.roomId, playerInTurn: room.playerInTurn })));
+    // console.log(
+    //   rooms.map((room) => ({
+    //     roomId: room.roomId,
+    //     playerInTurn: room.playerInTurn,
+    //   })),
+    // );
 
     const data = JSON.parse(message);
     console.log(data);
-    const room = rooms.find((r) => r.roomId === Number(data.roomId));
 
+    const room = rooms.find((r) => r.roomId === Number(data.roomId));
     const player = room
       ? room.players.find((p) => p.name === data.player)
       : null;
     const name = data.name;
-
-    const roomId =
+    const newRoomId =
       rooms.reduce((max, room) => {
         return room.roomId > max ? room.roomId : max;
       }, 0) + 1;
 
     switch (data.type) {
       case "create-solo-game":
-        if (name === "Mr. Scrabble") {
-          break;
-        }
-        
-        new_solo_room = new Game(roomId, name || `Room ${roomId}`, 2, data.lang);
+        new_solo_room = new Game(newRoomId, `Room ${newRoomId}`, 2, data.lang);
         rooms.push(new_solo_room);
-      
 
         const solo_player = {
-          name: name || `Player`,
+          name: `Player`,
           ws,
           score: 0,
           surrendered: false,
@@ -198,24 +194,20 @@ wss.on("connection", (ws) => {
           roomId: new_solo_room.roomId,
           name: solo_player.name,
         });
-      
+
         new_solo_room.startGame();
 
-        ws.send(JSON.stringify({ type: "game-created" }));
-
         if (new_solo_room.playerInTurn === "Mr. Scrabble") {
-         
-
           bot_turn(new_solo_room);
         }
         break;
 
       case "create-game":
         rooms.push(
-          new Game(roomId, name || `Room ${roomId}`, data.playerCnt, data.lang),
+          new Game(newRoomId, `Room ${newRoomId}`, data.playerCnt, data.lang),
         );
         broadcastAvailableRooms();
-    
+
         break;
 
       case "join":
@@ -226,7 +218,7 @@ wss.on("connection", (ws) => {
         // Check if this ws connection is already registered in a room
         let alreadyJoinedRoom = null;
         let alreadyJoinedPlayer = null;
-        
+
         for (const existingRoom of rooms) {
           for (const player of existingRoom.players) {
             if (player.ws === ws) {
@@ -237,7 +229,7 @@ wss.on("connection", (ws) => {
           }
           if (alreadyJoinedRoom) break;
         }
-        
+
         if (alreadyJoinedRoom) {
           // ws.send(
           //   JSON.stringify({
@@ -249,13 +241,17 @@ wss.on("connection", (ws) => {
           // );
           break;
         }
-        
+        let playerCount = room.players.filter((p) => p.name === name).length;
+        let newName = name;
+        if (playerCount > 0) {
+          newName = `${name} ${playerCount + 1}`;
+        }
         const newPlayer = {
-          name: name || `Player ${room.players.length + 1}`,
+          id: room.roomName + "-" + (room.players.length + 1),
+          name: newName || `Player ${room.players.length + 1}`,
           ws,
           score: 0,
           surrendered: false,
-        
         };
 
         room.players.push(newPlayer);
@@ -263,22 +259,21 @@ wss.on("connection", (ws) => {
           roomId: room.roomId,
           name: newPlayer.name,
         });
-      
+
         broadcastAvailableRooms();
 
         if (room.players.length === room.requiredPlayers) {
           room.startGame();
+        } else {
+          newPlayer.ws.send(
+            JSON.stringify({
+              type: "registered",
+              name: newPlayer.name,
+              roomId: room.roomId,
+              roomName: room.roomName,
+            }),
+          );
         }
-
-       else {newPlayer.ws.send(
-           JSON.stringify({
-
-             type: "registered",
-             name: newPlayer.name,
-             roomId: room.roomId,
-             roomName: room.roomName,
-           }),
-         );}
         break;
       case "leave-room":
         // Find the room/player owning this websocket connection.
@@ -337,7 +332,6 @@ wss.on("connection", (ws) => {
         broadcastAvailableRooms();
         break;
       case "reconnect":
-        
         if (player) {
           player.ws = ws; // Reassign the WebSocket connectionn
           updateTrackedConnection(ws, {
@@ -345,6 +339,10 @@ wss.on("connection", (ws) => {
             name: player.name,
           });
 
+          if (!room.isOn) {
+            broadcastAvailableRooms();
+            break;
+          }
           player.ws.send(
             JSON.stringify({
               type: "start-game",
@@ -418,7 +416,6 @@ wss.on("connection", (ws) => {
             (l) => l.place === `board-${rowIndex}-${colIndex}`,
           )
         ) {
-         
           break;
         }
 

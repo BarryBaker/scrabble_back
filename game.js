@@ -80,23 +80,23 @@ class Game {
     const firstToAct = Math.floor(Math.random() * this.players.length);
     this.playerInTurn = this.players[firstToAct].name;
 
-    this.broadcast({ type: "start-game", roomId: this.roomId });
     this.players.forEach((player) => {
       if (player.ws) {
-      player.ws.send(
-        JSON.stringify({
-        type: "new-player",
-        name: player.name,
-        roomId: this.roomId,
-        roomName: this.roomName,
-        }),
-      );
+        player.ws.send(
+          JSON.stringify({
+            type: "new-player",
+            name: player.name,
+            roomId: this.roomId,
+            roomName: this.roomName,
+          }),
+        );
       }
     });
-      this.broadcast({
-            type: "players",
-            players: this.players.map((p) => p.name),
-          });
+    this.broadcast({
+      type: "players",
+      players: this.players.map((p) => p.name),
+    });
+    this.broadcast({ type: "start-game", roomId: this.roomId });
     this.broadcast({ type: "turn", player: this.players[firstToAct].name });
     this.playerInTurn = this.players[firstToAct].name;
 

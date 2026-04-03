@@ -1,5 +1,6 @@
 class Player {
-  constructor(name, ws) {
+  constructor(id, name, ws) {
+    this.id = id || null;
     this.name = name;
     this.ws = ws;
     this.score = 0;

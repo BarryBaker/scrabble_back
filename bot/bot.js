@@ -5,7 +5,12 @@ const { surrender } = require("../websocket/surrender");
 const { changeLetters } = require("../websocket/changeLetters");
 const { dawgHelper } = require("../DAWGHelper");
 const { dawgHelperNL } = require("../DAWGHelper_NL");
-const { alphabet_en_GB, letters_en_GB ,alphabet_nl_NL, letters_nl_NL} = require("../letters");
+const {
+  alphabet_en_GB,
+  letters_en_GB,
+  alphabet_nl_NL,
+  letters_nl_NL,
+} = require("../letters");
 const {} = require("../letters");
 const { extend_right } = require("./extend_right");
 const { extend_left } = require("./extend_left");
@@ -45,10 +50,11 @@ function bot_turn(room) {
   const converted_transposed_board = transposed_board.map((row) =>
     row.map((cell) => cell.letter || ""),
   );
-  // console.log(transposed_board);
+
   const rack_letters = room.allLetters.filter(
     (letter) => letter.place === `player-Mr. Scrabble`,
   );
+  // console.log(rack_letters.map((l) => l.letter).join(""));
 
   const isBoardEmpty = board.every((row) =>
     row.every((cell) => cell.id === null),
@@ -61,6 +67,7 @@ function bot_turn(room) {
     activeAlphabet,
     activeDawgHelper,
   );
+
   const anchors_vertical = find_anchor_cells(converted_transposed_board);
   const interfering_vertical = find_interfering_cells(
     converted_transposed_board,
@@ -72,14 +79,23 @@ function bot_turn(room) {
       activeAlphabet,
       activeDawgHelper,
     );
+
   // console.log(
+  //   "anchors",
+  //   anchors,
+  //   "interfering",
+  //   interfering,
+  //   "valid_letters_at_interfering",
   //   valid_letters_at_interfering,
+  //   "anchors_vertical",
+  //   anchors_vertical,
+  //   "interfering_vertical",
+  //   interfering_vertical,
+  //   "valid_letters_at_interfering_vertical",
   //   valid_letters_at_interfering_vertical,
   // );
-
   let words;
   if (isBoardEmpty) {
-   
     words = extend_right(
       7,
       7,
@@ -107,6 +123,12 @@ function bot_turn(room) {
           count_empty_left(boardToUse, anchor_row, anchor_col),
           rack_letters.length,
         );
+        // console.log(
+        //   isVertical,
+        //   anchor_row,
+        //   anchor_col,
+        //   validLettersMap.get(`${anchor_row},${anchor_col}`),
+        // );
         const prefix = build_left_prefix(boardToUse, anchor_row, anchor_col);
         const anchor_words = extend_right(
           anchor_row,
@@ -120,7 +142,9 @@ function bot_turn(room) {
           activeAlphabet,
           activeLetters,
         );
+
         results.push(...anchor_words);
+
         if (limit > 0) {
           for (let i = 1; i <= limit; i++) {
             const left_prefixes = extend_left(
@@ -233,7 +257,7 @@ function bot_turn(room) {
     room.allLetters.filter((letter) => letter.place === "bag").length === 0
   ) {
     room.endGame(botPlayer.name);
-    removeRoomById( room.roomId);
+    removeRoomById(room.roomId);
   } else {
     room.allLetters.forEach((letter) => {
       if (letter.place.startsWith("board")) {
@@ -249,7 +273,7 @@ function bot_turn(room) {
       type: "turn",
       player: nextplayer,
     });
-     room.playerInTurn = nextplayer;
+    room.playerInTurn = nextplayer;
     room.fillLetters(botPlayer);
     if (nextplayer === "Mr. Scrabble") {
       bot_turn(room);

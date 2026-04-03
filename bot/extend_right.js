@@ -1,6 +1,11 @@
 const { dawgHelper } = require("../DAWGHelper");
 const { dawgHelperNL } = require("../DAWGHelper_NL");
-const { alphabet_en_GB, letters_en_GB, alphabet_nl_NL, letters_nl_NL } = require("../letters");
+const {
+  alphabet_en_GB,
+  letters_en_GB,
+  alphabet_nl_NL,
+  letters_nl_NL,
+} = require("../letters");
 
 dawgHelper.initialize();
 dawgHelperNL.initialize();
@@ -25,7 +30,14 @@ function extend_right(
   const seen = new Set();
   const prefix_length = prefix.length;
 
+  function prefixIncludesAnchor(prefixArr) {
+    return prefixArr.some(
+      (letterObj) => letterObj.row === row && letterObj.col === col,
+    );
+  }
+
   function addWord(word) {
+    // console.log("adding", word.map((l) => l.letter).join(""));
     // let arr;
     // copy objects so we don't mutate original letter objects elsewhere
     const new_word = word.map((c) => ({ ...c }));
@@ -44,8 +56,9 @@ function extend_right(
   }
 
   function recurse(row, col, prefix, rackArr) {
+    // console.log(row, col, prefix.map((l) => l.letter).join(""));
     const boardLetter = board[row]?.[col];
-
+    // console.log(boardLetter);
     if (boardLetter && boardLetter.id !== null) {
       const letter = {
         id: boardLetter.id,
@@ -58,14 +71,32 @@ function extend_right(
       const newPrefix = prefix.concat(letter);
       if (col < 14) {
         recurse(row, col + 1, newPrefix, rackArr);
+      } else {
+        if (
+          activeDawgHelper.isValidWord(letters_to_string(newPrefix)) &&
+          prefixIncludesAnchor(newPrefix)
+        )
+          addWord(newPrefix);
       }
       return;
     }
 
+    // if (activeDawgHelper.isValidWord(letters_to_string(prefix))) {
+    //   console.log("a", prefixIncludesAnchor(prefix));
+    //   console.log(prefix);
+    // }
+    if (
+      activeDawgHelper.isValidWord(letters_to_string(prefix)) &&
+      prefixIncludesAnchor(prefix)
+    )
+      addWord(prefix);
+
     const nextLetters =
       activeDawgHelper.getPossibleNextLetters(letters_to_string(prefix)) || [];
+
     for (let i = 0; i < rackArr.length; i++) {
-      const letter = rackArr[i];
+      // const letter = rackArr[i];
+      const letter = { ...rackArr[i], row, col };
       const newRack = rackArr.slice(0, i).concat(rackArr.slice(i + 1));
       // If this rack slot is a blank (empty string), try all letters
       if (letter.isWild) {
@@ -100,6 +131,7 @@ function extend_right(
           }
         }
       } else {
+        // console.log(nextLetters, letter);
         if (
           !nextLetters.includes(letter.letter) ||
           (valid_letters_at_interfering.has(`${row},${col}`) &&
