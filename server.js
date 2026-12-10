@@ -346,6 +346,11 @@ wss.on("connection", (ws) => {
 
           if (!room.isOn) {
             broadcastAvailableRooms();
+            player.ws.send(
+              JSON.stringify({
+                type: "failed-to-reconnect",
+              }),
+            );
             break;
           }
           player.ws.send(
