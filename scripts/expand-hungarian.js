@@ -6,6 +6,7 @@ const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 const boardSize = require("../initialBoard").length;
 const { letters_hu_HU } = require("../letters");
+const { isAllowedHungarianWord } = require("../hungarian-word-rules");
 
 const dictionary = path.resolve(__dirname, "../hunspell_dictionaries/hu_HU");
 // Longer affixed forms dominate the output. Keep all base words that fit the
@@ -242,7 +243,7 @@ async function filterGameWords(words) {
     if (line) {
       correct ||= line.startsWith("*") || line.startsWith("+");
     } else {
-      if (correct) playable.push(words[index]);
+      if (correct && isAllowedHungarianWord(words[index])) playable.push(words[index]);
       index++;
       correct = false;
     }

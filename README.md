@@ -33,7 +33,8 @@ prefixes that can be built with the rack and board and treats tiles such as
 The index includes playable dictionary entries up to 15 tiles, forms with one
 affix up to 10 tiles, and forms with multiple affixes up to seven tiles. The
 generator checks candidate spellings with the same Hunspell dictionary used
-for player turns. The bounds keep the index compact and leave some longer
+for player turns. In Hungarian games, every two-tile word must contain a vowel.
+The bounds keep the index compact and leave some longer
 inflections and productive compounds outside the bot's vocabulary.
 
 The server loads the supplied index on the first Hungarian bot turn. To

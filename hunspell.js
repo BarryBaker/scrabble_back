@@ -1,6 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const { spawn } = require("child_process");
+const { isAllowedHungarianWord } = require("./hungarian-word-rules");
 
 function resolveDictionary(language) {
   const localDictionaryBase = path.join(__dirname, "hunspell_dictionaries", language);
@@ -49,11 +50,14 @@ function checkWordWithHunspell(word, language = "hu_HU") {
     hunspell.stdin.end();
   });
 }
-async function validateWords(words, lang) {
+async function validateWords(words, lang = "hu_HU", tileCounts = []) {
   const validWords = [];
-  for (const word of words.slice(0, 1000)) {
+  for (const [index, word] of words.slice(0, 1000).entries()) {
     const isValid = await checkWordWithHunspell(word.toLowerCase(), lang);
-    if (isValid) {
+    if (
+      isValid &&
+      (lang !== "hu_HU" || isAllowedHungarianWord(word, tileCounts[index]))
+    ) {
       validWords.push(word);
     }
   }

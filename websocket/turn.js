@@ -14,7 +14,7 @@ function turn(room, player) {
   const { goodWords, allWords } = result;
  
 
-  validateWords(allWords, room.language)
+  validateWords(allWords, room.language, goodWords.map((word) => word.length))
     .then((validWords) => {
       // console.log(allWords, validWords);
 

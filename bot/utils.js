@@ -7,13 +7,11 @@
 
 // dawgHelper.initialize();
 // dawgHelperNL.initialize();
-function find_anchor_cells(
-  converted_board, rows = 15, cols = 15, includePerpendicular = false,
-) {
+function find_anchor_cells(converted_board, rows = 15, cols = 15) {
   /**
    * Find all horizontal anchor cells on the board.
-   * Anchors are empty cells next to a board letter. Include perpendicular
-   * neighbors to find plays that connect only through another word.
+   * Anchors are empty cells directly beside a board letter in the current
+   * search direction. A perpendicular neighbor only constrains a cross word.
    *
    * @param {Array<Array<string>>} converted_board - 2D array representing the current board state
    * @param {number} rows - Number of rows (default 15 for Scrabble)
@@ -21,7 +19,6 @@ function find_anchor_cells(
    * @returns {Array<Array<number>>} Array of [row, col] coordinates of all anchor cells
    */
   const directions = [[0, -1], [0, 1]];
-  if (includePerpendicular) directions.push([-1, 0], [1, 0]);
   const anchor_cells = [];
   const seen = new Set();
 
@@ -64,9 +61,7 @@ function find_anchor_cells(
   return anchor_cells;
 }
 
-function find_interfering_cells(
-  converted_board, rows = 15, cols = 15, includeEmptyRows = false,
-) {
+function find_interfering_cells(converted_board, rows = 15, cols = 15) {
   /**
    * These empty cells have a neighbor above or below, so placing a tile
    * there must form a word in the perpendicular direction.
@@ -84,7 +79,7 @@ function find_interfering_cells(
       (cell) => cell !== "" && cell !== null,
     );
 
-    if (!includeEmptyRows && !row_has_letters) {
+    if (!row_has_letters) {
       continue; // Skip rows with no board letters
     }
 

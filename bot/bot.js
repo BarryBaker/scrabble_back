@@ -24,6 +24,7 @@ const {
   count_empty_left,
 } = require("./utils");
 const { calculateScore } = require("../calcScore");
+const { isAllowedHungarianWord } = require("../hungarian-word-rules");
 
 dawgHelper.initialize();
 dawgHelperNL.initialize();
@@ -106,13 +107,8 @@ function bot_turn(room) {
   function searchDirection(board, transposed) {
     const converted = board.map((row) => row.map((cell) => cell.letter || ""));
     const [rows, cols] = [board.length, board[0].length];
-    const anchors = find_anchor_cells(converted, rows, cols, isHungarian);
-    const interfering = find_interfering_cells(
-      converted,
-      rows,
-      cols,
-      isHungarian,
-    );
+    const anchors = find_anchor_cells(converted, rows, cols);
+    const interfering = find_interfering_cells(converted, rows, cols);
     const crossLetters = find_valid_letters_for_interfering_cells(
       converted,
       interfering,
@@ -145,13 +141,16 @@ function bot_turn(room) {
       }
       previousAnchorRow = row;
       previousAnchorCol = col;
+      let canReusePrefix = leftPrefixes !== null;
       for (let length = 1; length <= limit; length++) {
-        // Hungarian left prefixes reach no other anchor, so they have no
-        // perpendicular constraints and can be reused across the board.
-        let prefixes = leftPrefixes?.get(length);
+        // A cross check ties this and every longer prefix to this position.
+        if (canReusePrefix && crossLetters.has(`${row},${col - length}`)) {
+          canReusePrefix = false;
+        }
+        let prefixes = canReusePrefix ? leftPrefixes.get(length) : undefined;
         if (!prefixes) {
           prefixes = extend_left(row, col, length, rack, crossLetters, search);
-          leftPrefixes?.set(length, prefixes);
+          if (canReusePrefix) leftPrefixes.set(length, prefixes);
         }
         for (const [prefix, remainingRack] of prefixes) {
           searchFromAnchor(prefix, remainingRack);
@@ -180,7 +179,30 @@ function bot_turn(room) {
     );
   }
 
-  if (words.length === 0) {
+  const scoredMoves = [];
+  for (const word of words) {
+    const scoredWords = isHungarian
+      ? [word, ...getCrossWords(word, board)]
+      : [word];
+    if (
+      isHungarian &&
+      scoredWords.some(
+        (tiles) =>
+          tiles.length === 2 &&
+          !isAllowedHungarianWord(letters_to_string(tiles), tiles.length),
+      )
+    ) continue;
+
+    const bingo =
+      isHungarian && word.filter((tile) => !tile.confirmed).length === 7
+        ? 50
+        : 0;
+    const score = calculateScore(scoredWords) + bingo;
+    // console.log(`Word: ${letters_to_string(word)}, Score: ${score}`);
+    scoredMoves.push({ word, score });
+  }
+
+  if (scoredMoves.length === 0) {
     if (room.allLetters.some((tile) => tile.place === "bag")) {
       changeLetters(room, botPlayer);
     } else {
@@ -189,18 +211,6 @@ function bot_turn(room) {
     return;
   }
 
-  const scoredMoves = words.map((word) => {
-    const scoredWords = isHungarian
-      ? [word, ...getCrossWords(word, board)]
-      : [word];
-    const bingo =
-      isHungarian && word.filter((tile) => !tile.confirmed).length === 7
-        ? 50
-        : 0;
-    const score = calculateScore(scoredWords) + bingo;
-    // console.log(`Word: ${letters_to_string(word)}, Score: ${score}`);
-    return { word, score };
-  });
   const difficulty = room.botDifficulty ?? "medium";
   const { word: selectedWord, score: selectedScore } = chooseMove(
     scoredMoves,
@@ -253,7 +263,7 @@ function bot_turn(room) {
   room.playerInTurn = nextPlayer;
   room.fillLetters(botPlayer);
   if (nextPlayer === "Mr. Scrabble") bot_turn(room);
-  return words;
+  return scoredMoves.map(({ word }) => word);
 }
 
 module.exports = { bot_turn, letters_to_string };
