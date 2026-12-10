@@ -495,7 +495,7 @@ server.listen(PORT, () => {
   console.log(`Server is listening on port ${PORT}`);
 });
 
-// checkWordWithHunspell("dalműét", "hu_HU").then((e) => {
+// checkWordWithHunspell("kóló", "hu_HU").then((e) => {
 //   console.log(e);
 // });
 module.exports = { rooms };
