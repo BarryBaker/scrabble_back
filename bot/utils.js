@@ -7,17 +7,21 @@
 
 // dawgHelper.initialize();
 // dawgHelperNL.initialize();
-function find_anchor_cells(converted_board, rows = 15, cols = 15) {
+function find_anchor_cells(
+  converted_board, rows = 15, cols = 15, includePerpendicular = false,
+) {
   /**
    * Find all horizontal anchor cells on the board.
-   * Anchor cells are empty cells directly adjacent (left or right) to a board letter.
-   * This function works horizontally only - transpose the board to find vertical anchors.
+   * Anchors are empty cells next to a board letter. Include perpendicular
+   * neighbors to find plays that connect only through another word.
    *
    * @param {Array<Array<string>>} converted_board - 2D array representing the current board state
    * @param {number} rows - Number of rows (default 15 for Scrabble)
    * @param {number} cols - Number of columns (default 15 for Scrabble)
    * @returns {Array<Array<number>>} Array of [row, col] coordinates of all anchor cells
    */
+  const directions = [[0, -1], [0, 1]];
+  if (includePerpendicular) directions.push([-1, 0], [1, 0]);
   const anchor_cells = [];
   const seen = new Set();
 
@@ -30,12 +34,6 @@ function find_anchor_cells(converted_board, rows = 15, cols = 15) {
       ) {
         const key = `${row},${col}`;
         if (!seen.has(key)) {
-          // Check only left and right neighbors (horizontal)
-          const directions = [
-            [0, -1], // left
-            [0, 1], // right
-          ];
-
           for (const [dr, dc] of directions) {
             const new_row = row + dr;
             const new_col = col + dc;
@@ -66,12 +64,12 @@ function find_anchor_cells(converted_board, rows = 15, cols = 15) {
   return anchor_cells;
 }
 
-function find_interfering_cells(converted_board, rows = 15, cols = 15) {
+function find_interfering_cells(
+  converted_board, rows = 15, cols = 15, includeEmptyRows = false,
+) {
   /**
-   * Find all interfering cells on the board.
-   * Interfering cells are EMPTY cells from rows that contain board letters,
-   * AND have at least one occupied neighbor (up or down).
-   * These constrain which letters can be placed there based on vertical words.
+   * These empty cells have a neighbor above or below, so placing a tile
+   * there must form a word in the perpendicular direction.
    *
    * @param {Array<Array<string>>} converted_board - 2D array representing the current board state
    * @param {number} rows - Number of rows (default 15 for Scrabble)
@@ -86,7 +84,7 @@ function find_interfering_cells(converted_board, rows = 15, cols = 15) {
       (cell) => cell !== "" && cell !== null,
     );
 
-    if (!row_has_letters) {
+    if (!includeEmptyRows && !row_has_letters) {
       continue; // Skip rows with no board letters
     }
 
@@ -135,7 +133,6 @@ function find_valid_letters_for_interfering_cells(
   alphabet,
   dawgHelper,
   rows = 15,
-  cols = 15,
 ) {
   /**
    * Find valid letters that can be placed at each interfering cell.
@@ -143,59 +140,26 @@ function find_valid_letters_for_interfering_cells(
    *
    * @param {Array<Array<string>>} converted_board - 2D array representing the board state
    * @param {Array<Array<number>>} interfering_cells - Array of [row, col] coordinates of interfering cells
-   * @param {Array<Object>} alphabet - Array of letter objects with .letter property
+   * @param {Array<string>} alphabet - Tile labels
    * @param {Object} dawgHelper - DAWG helper object for word validation
    * @param {number} rows - Number of rows (default 15)
-   * @param {number} cols - Number of columns (default 15)
    * @returns {Map} Map with string keys of the form "row,col" to valid letters: .get("row,col") => ["A", "B", ...]
    */
-  const valid_letters_map = new Map();
-
-
-
-  for (const [int_row, int_col] of interfering_cells) {
-    const valid_letters = [];
-
-    for (const letter of alphabet) {
-      // Build the word that would form vertically at this position
-      let word = "";
-
-      // Scan upwards to find letters above
-      for (let r = int_row - 1; r >= 0; r--) {
-        if (
-          converted_board[r][int_col] === "" ||
-          converted_board[r][int_col] === null
-        ) {
-          break;
-        }
-        word = converted_board[r][int_col] + word; // prepend to start of word
-      }
-
-      // Add the candidate letter
-      word += letter;
-
-      // Scan downwards to find letters below
-      for (let r = int_row + 1; r < rows; r++) {
-        if (
-          converted_board[r][int_col] === "" ||
-          converted_board[r][int_col] === null
-        ) {
-          break;
-        }
-        word += converted_board[r][int_col]; // append to end of word
-      }
-
-      // Validate word (must be more than 1 letter and be a valid word)
-      if (word.length > 1 && dawgHelper.isValidWord(word)) {
-        valid_letters.push(letter);
-      }
+  const validLetters = new Map();
+  for (const [row, col] of interfering_cells) {
+    let before = "";
+    for (let r = row - 1; r >= 0 && converted_board[r][col]; r--) {
+      before = converted_board[r][col] + before;
     }
-
-    const key = `${int_row},${int_col}`;
-    valid_letters_map.set(key, valid_letters);
+    let after = "";
+    for (let r = row + 1; r < rows && converted_board[r][col]; r++) {
+      after += converted_board[r][col];
+    }
+    validLetters.set(`${row},${col}`, alphabet.filter((tile) =>
+      dawgHelper.isValidWord(before + tile + after),
+    ));
   }
-
-  return valid_letters_map;
+  return validLetters;
 }
 
 function build_left_prefix(board, anchor_row, anchor_col) {

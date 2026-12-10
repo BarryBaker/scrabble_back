@@ -1,19 +1,20 @@
 const { buildBoard } = require("../gameTools");
-const { validateWords } = require("../hunspell");
-const { gather_words } = require("../websocket/turnUtils");
 const { surrender } = require("../websocket/surrender");
 const { changeLetters } = require("../websocket/changeLetters");
 const { dawgHelper } = require("../DAWGHelper");
 const { dawgHelperNL } = require("../DAWGHelper_NL");
+const { getHungarianLexicon } = require("./hungarian-lexicon");
 const {
   alphabet_en_GB,
   letters_en_GB,
   alphabet_nl_NL,
   letters_nl_NL,
+  alphabet_hu_HU,
+  letters_hu_HU,
 } = require("../letters");
-const {} = require("../letters");
 const { extend_right } = require("./extend_right");
 const { extend_left } = require("./extend_left");
+const { createTileSearch } = require("./tile-search");
 const { getNextPlayer, removeRoomById } = require("../utils");
 const {
   find_anchor_cells,
@@ -23,265 +24,236 @@ const {
   count_empty_left,
 } = require("./utils");
 const { calculateScore } = require("../calcScore");
-// const dawg = new DAWGHelper();
+
 dawgHelper.initialize();
 dawgHelperNL.initialize();
+
 function letters_to_string(letters) {
-  return letters.map((l) => l.letter).join("");
+  return letters.map((tile) => tile.letter).join("");
+}
+
+function getCrossWords(word, board) {
+  const horizontal = word[0].row === word[1].row;
+  const rowStep = horizontal ? 1 : 0;
+  const colStep = horizontal ? 0 : 1;
+  const crossWords = [];
+
+  for (const tile of word) {
+    if (tile.confirmed) continue;
+    const crossWord = [tile];
+    for (const direction of [-1, 1]) {
+      let row = tile.row + rowStep * direction;
+      let col = tile.col + colStep * direction;
+      while (board[row]?.[col]?.id != null) {
+        const neighbor = { ...board[row][col], row, col };
+        if (direction === -1) crossWord.unshift(neighbor);
+        else crossWord.push(neighbor);
+        row += rowStep * direction;
+        col += colStep * direction;
+      }
+    }
+    if (crossWord.length > 1) crossWords.push(crossWord);
+  }
+  return crossWords;
+}
+
+function chooseMove(moves, difficulty) {
+  if (difficulty === "hard") {
+    return moves.reduce((best, move) =>
+      move.score > best.score ? move : best,
+    );
+  }
+
+  let eligibleMoves = moves;
+  if (difficulty !== "easy") {
+    const totalScore = moves.reduce((total, move) => total + move.score, 0);
+    const averageScore = totalScore / moves.length;
+    eligibleMoves = moves.filter((move) => move.score >= averageScore);
+  }
+  return eligibleMoves[Math.floor(Math.random() * eligibleMoves.length)];
 }
 
 function bot_turn(room) {
-  const language = room.language || "en_GB";
-  const isNL = language === "nl_NL";
-  const activeDawgHelper = isNL ? dawgHelperNL : dawgHelper;
-  const activeAlphabet = isNL ? alphabet_nl_NL : alphabet_en_GB;
-  const activeLetters = isNL ? letters_nl_NL : letters_en_GB;
+  const isHungarian = room.language === "hu_HU";
+  const isDutch = room.language === "nl_NL";
+  let lexicon = dawgHelper;
+  let alphabet = alphabet_en_GB;
+  let letters = letters_en_GB;
+  if (isHungarian) {
+    lexicon = getHungarianLexicon();
+    alphabet = alphabet_hu_HU;
+    letters = letters_hu_HU;
+  } else if (isDutch) {
+    lexicon = dawgHelperNL;
+    alphabet = alphabet_nl_NL;
+    letters = letters_nl_NL;
+  }
+
   const board = buildBoard(room.allLetters);
-  // console.log(board);
-  const converted_board = board.map((row) =>
-    row.map((cell) => cell.letter || ""),
+  const botPlayer = room.players.find(
+    (player) => player.name === "Mr. Scrabble",
   );
-
-  const botPlayer = room.players.find((p) => p.name === "Mr. Scrabble");
-
-  const transposed_board = board[0].map((_, colIndex) =>
-    board.map((row) => row[colIndex]),
+  const rack = room.allLetters.filter(
+    (tile) => tile.place === "player-Mr. Scrabble",
   );
-  const converted_transposed_board = transposed_board.map((row) =>
-    row.map((cell) => cell.letter || ""),
-  );
-
-  const rack_letters = room.allLetters.filter(
-    (letter) => letter.place === `player-Mr. Scrabble`,
-  );
-  // console.log(rack_letters.map((l) => l.letter).join(""));
-
   const isBoardEmpty = board.every((row) =>
     row.every((cell) => cell.id === null),
   );
-  const anchors = find_anchor_cells(converted_board);
-  const interfering = find_interfering_cells(converted_board);
-  const valid_letters_at_interfering = find_valid_letters_for_interfering_cells(
-    converted_board,
-    interfering,
-    activeAlphabet,
-    activeDawgHelper,
-  );
+  const words = [];
+  const leftPrefixes = isHungarian ? new Map() : null;
+  const search = createTileSearch(lexicon, alphabet, letters);
 
-  const anchors_vertical = find_anchor_cells(converted_transposed_board);
-  const interfering_vertical = find_interfering_cells(
-    converted_transposed_board,
-  );
-  const valid_letters_at_interfering_vertical =
-    find_valid_letters_for_interfering_cells(
-      converted_transposed_board,
-      interfering_vertical,
-      activeAlphabet,
-      activeDawgHelper,
+  function searchDirection(board, transposed) {
+    const converted = board.map((row) => row.map((cell) => cell.letter || ""));
+    const [rows, cols] = [board.length, board[0].length];
+    const anchors = find_anchor_cells(converted, rows, cols, isHungarian);
+    const interfering = find_interfering_cells(
+      converted,
+      rows,
+      cols,
+      isHungarian,
     );
-
-  // console.log(
-  //   "anchors",
-  //   anchors,
-  //   "interfering",
-  //   interfering,
-  //   "valid_letters_at_interfering",
-  //   valid_letters_at_interfering,
-  //   "anchors_vertical",
-  //   anchors_vertical,
-  //   "interfering_vertical",
-  //   interfering_vertical,
-  //   "valid_letters_at_interfering_vertical",
-  //   valid_letters_at_interfering_vertical,
-  // );
-  let words;
-  if (isBoardEmpty) {
-    words = extend_right(
-      7,
-      7,
-      rack_letters,
-      board,
-      [],
-      valid_letters_at_interfering,
-      false,
-      activeDawgHelper,
-      activeAlphabet,
-      activeLetters,
+    const crossLetters = find_valid_letters_for_interfering_cells(
+      converted,
+      interfering,
+      alphabet,
+      lexicon,
+      rows,
     );
-  } else {
-    //  console.log(rack_letters)
-    const all_words = [];
-    const processAnchors = (
-      anchorList,
-      boardToUse,
-      validLettersMap,
-      isVertical = false,
-    ) => {
-      const results = [];
-      for (const [anchor_row, anchor_col] of anchorList) {
-        const limit = Math.min(
-          count_empty_left(boardToUse, anchor_row, anchor_col),
-          rack_letters.length,
-        );
-        // console.log(
-        //   isVertical,
-        //   anchor_row,
-        //   anchor_col,
-        //   validLettersMap.get(`${anchor_row},${anchor_col}`),
-        // );
-        const prefix = build_left_prefix(boardToUse, anchor_row, anchor_col);
-        const anchor_words = extend_right(
-          anchor_row,
-          anchor_col,
-          rack_letters,
-          boardToUse,
+    let previousAnchorRow = -1;
+    let previousAnchorCol = -1;
+    for (const [row, col] of anchors) {
+      function searchFromAnchor(prefix, remainingRack) {
+        const matches = extend_right(
+          row,
+          col,
+          remainingRack,
+          board,
           prefix,
-          validLettersMap,
-          isVertical,
-          activeDawgHelper,
-          activeAlphabet,
-          activeLetters,
+          crossLetters,
+          transposed,
+          search,
         );
+        for (const word of matches) words.push(word);
+      }
 
-        results.push(...anchor_words);
-
-        if (limit > 0) {
-          for (let i = 1; i <= limit; i++) {
-            const left_prefixes = extend_left(
-              anchor_row,
-              anchor_col,
-              i,
-              rack_letters,
-              validLettersMap,
-              activeDawgHelper,
-              activeAlphabet,
-              activeLetters,
-            );
-            for (const [left_prefix, new_rack] of left_prefixes) {
-              const extended_anchor_words = extend_right(
-                anchor_row,
-                anchor_col,
-                new_rack,
-                boardToUse,
-                left_prefix,
-                validLettersMap,
-                isVertical,
-                activeDawgHelper,
-                activeAlphabet,
-                activeLetters,
-              );
-              results.push(...extended_anchor_words);
-            }
-          }
+      searchFromAnchor(build_left_prefix(board, row, col), rack);
+      let limit = Math.min(count_empty_left(board, row, col), rack.length - 1);
+      if (isHungarian && previousAnchorRow === row) {
+        // Moves covering an earlier anchor are already generated from there.
+        limit = Math.min(limit, col - previousAnchorCol - 1);
+      }
+      previousAnchorRow = row;
+      previousAnchorCol = col;
+      for (let length = 1; length <= limit; length++) {
+        // Hungarian left prefixes reach no other anchor, so they have no
+        // perpendicular constraints and can be reused across the board.
+        let prefixes = leftPrefixes?.get(length);
+        if (!prefixes) {
+          prefixes = extend_left(row, col, length, rack, crossLetters, search);
+          leftPrefixes?.set(length, prefixes);
+        }
+        for (const [prefix, remainingRack] of prefixes) {
+          searchFromAnchor(prefix, remainingRack);
         }
       }
-      return results;
-    };
-
-    all_words.push(
-      ...processAnchors(anchors, board, valid_letters_at_interfering, false),
-    );
-    all_words.push(
-      ...processAnchors(
-        anchors_vertical,
-        transposed_board,
-        valid_letters_at_interfering_vertical,
-        true,
-      ),
-    );
-    words = all_words;
-    // console.log(words.length, "potential words found");
-    if (words.length === 0) {
-      if (
-        room.allLetters.filter((letter) => letter.place === "bag").length === 0
-      ) {
-        surrender(room, botPlayer);
-      } else {
-        changeLetters(room, botPlayer);
-      }
-      return;
-    }
-  }
-  // console.log(words);
-  const pointsArray = words.map((w) => calculateScore([w]));
-
-  // console.log(
-  //   words.map((w) => ({
-  //     word: w.map((letterObj) => letterObj.letter).join(""),
-  //     score: pointsArray[words.indexOf(w)],
-  //   })),
-  // );
-
-  const maxPoints = Math.max(...pointsArray);
-  const highest_word = words[pointsArray.findIndex((p) => p === maxPoints)];
-  // console.log(highest_word);
-
-  for (const letterObj of highest_word) {
-    const matchIdx = room.allLetters.findIndex((t) => t.id === letterObj.id);
-    if (matchIdx !== -1) {
-      room.allLetters[matchIdx].place = letterObj.place;
-      if (letterObj.isWild) {
-        room.allLetters[matchIdx].letter = letterObj.letter;
-        const entry =
-          activeLetters.find((x) => x.letter === letterObj.letter) || {};
-        room.allLetters[matchIdx].points = entry.points || 0;
-      }
     }
   }
 
-  const score = calculateScore([highest_word]);
-  botPlayer.score += score;
-  const unConfirmeLetters = room.allLetters.filter(
-    (letter) => letter.place.startsWith("board") && !letter.confirmed,
-  );
-  if (unConfirmeLetters.length === 7) {
-    botPlayer.score += 50;
+  if (isBoardEmpty) {
+    const openings = extend_right(
+      7,
+      7,
+      rack,
+      board,
+      [],
+      new Map(),
+      false,
+      search,
+    );
+    for (const word of openings) words.push(word);
+  } else {
+    searchDirection(board, false);
+    searchDirection(
+      board[0].map((_, col) => board.map((row) => row[col])),
+      true,
+    );
   }
 
-  room.lastPacked = [...unConfirmeLetters];
-  room.broadcast({
-    type: "lastpacked",
-    lastPacked: room.lastPacked,
+  if (words.length === 0) {
+    if (room.allLetters.some((tile) => tile.place === "bag")) {
+      changeLetters(room, botPlayer);
+    } else {
+      surrender(room, botPlayer);
+    }
+    return;
+  }
+
+  const scoredMoves = words.map((word) => {
+    const scoredWords = isHungarian
+      ? [word, ...getCrossWords(word, board)]
+      : [word];
+    const bingo =
+      isHungarian && word.filter((tile) => !tile.confirmed).length === 7
+        ? 50
+        : 0;
+    const score = calculateScore(scoredWords) + bingo;
+    // console.log(`Word: ${letters_to_string(word)}, Score: ${score}`);
+    return { word, score };
   });
+  const difficulty = room.botDifficulty ?? "medium";
+  const { word: selectedWord, score: selectedScore } = chooseMove(
+    scoredMoves,
+    difficulty,
+  );
+  // console.log(
+  //   `Selected word (${difficulty}): ${letters_to_string(selectedWord)}, Score: ${selectedScore}`,
+  // );
+  for (const placed of selectedWord) {
+    const tile = room.allLetters.find(({ id }) => id === placed.id);
+    if (!tile) continue;
+    tile.place = placed.place;
+    if (placed.isWild) {
+      tile.letter = placed.letter;
+      tile.points = placed.points;
+    }
+  }
 
+  botPlayer.score += selectedScore;
+  const newTiles = room.allLetters.filter(
+    (tile) => tile.place.startsWith("board") && !tile.confirmed,
+  );
+  if (!isHungarian && newTiles.length === 7) botPlayer.score += 50;
+
+  room.lastPacked = newTiles;
+  room.broadcast({ type: "lastpacked", lastPacked: room.lastPacked });
   room.broadcast({
     type: "update-score",
-    scores: room.players.reduce((acc, player) => {
-      acc[player.name] = player.score;
-      return acc;
+    scores: room.players.reduce((scores, player) => {
+      scores[player.name] = player.score;
+      return scores;
     }, {}),
   });
-  if (
-    room.allLetters.filter((letter) => letter.place === `player-Mr. Scrabble`)
-      .length === 0 &&
-    room.allLetters.filter((letter) => letter.place === "bag").length === 0
-  ) {
+
+  const hasTilesLeft = room.allLetters.some(
+    (tile) => tile.place === "player-Mr. Scrabble" || tile.place === "bag",
+  );
+  if (!hasTilesLeft) {
     room.endGame(botPlayer.name);
     removeRoomById(room.roomId);
-  } else {
-    room.allLetters.forEach((letter) => {
-      if (letter.place.startsWith("board")) {
-        letter.confirmed = true;
-      }
-    });
-    room.broadcast({
-      type: "update-board",
-      board: buildBoard(room.allLetters),
-    });
-    const nextplayer = getNextPlayer(botPlayer.name, room.players);
-    room.broadcast({
-      type: "turn",
-      player: nextplayer,
-    });
-    room.playerInTurn = nextplayer;
-    room.fillLetters(botPlayer);
-    if (nextplayer === "Mr. Scrabble") {
-      bot_turn(room);
-    }
-    return words; // return for callers/tests; behavior can be adapted later
+    return;
   }
+
+  for (const tile of room.allLetters) {
+    if (tile.place.startsWith("board")) tile.confirmed = true;
+  }
+  room.broadcast({ type: "update-board", board: buildBoard(room.allLetters) });
+  const nextPlayer = getNextPlayer(botPlayer.name, room.players);
+  room.broadcast({ type: "turn", player: nextPlayer });
+  room.playerInTurn = nextPlayer;
+  room.fillLetters(botPlayer);
+  if (nextPlayer === "Mr. Scrabble") bot_turn(room);
+  return words;
 }
-module.exports = {
-  bot_turn,
-  letters_to_string,
-};
+
+module.exports = { bot_turn, letters_to_string };

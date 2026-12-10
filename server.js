@@ -172,8 +172,14 @@ wss.on("connection", (ws) => {
       }, 0) + 1;
 
     switch (data.type) {
-      case "create-solo-game":
-        new_solo_room = new Game(newRoomId, `Room ${newRoomId}`, 2, data.lang);
+      case "create-solo-game": {
+        const new_solo_room = new Game(
+          newRoomId,
+          `Room ${newRoomId}`,
+          2,
+          data.lang,
+          data.difficulty,
+        );
         rooms.push(new_solo_room);
 
         const solo_player = {
@@ -201,6 +207,7 @@ wss.on("connection", (ws) => {
           bot_turn(new_solo_room);
         }
         break;
+      }
 
       case "create-game":
         rooms.push(
@@ -488,7 +495,7 @@ server.listen(PORT, () => {
   console.log(`Server is listening on port ${PORT}`);
 });
 
-// checkWordWithHunspell("AA", "en_GB").then((e) => {
+// checkWordWithHunspell("dalműét", "hu_HU").then((e) => {
 //   console.log(e);
 // });
 module.exports = { rooms };

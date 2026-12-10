@@ -3,10 +3,21 @@ const { checkWordWithHunspell } = require("./hunspell");
 const { buildBoard, originalAllLetters } = require("./gameTools");
 const { shuffle, remainingLetters, hasIsolatedLetters } = require("./utils");
 
+const botDifficulties = ["easy", "medium", "hard"];
+
 class Game {
-  constructor(roomId, roomName, requiredPlayers = 2, language = "hu_HU") {
+  constructor(
+    roomId,
+    roomName,
+    requiredPlayers = 2,
+    language = "hu_HU",
+    botDifficulty = "medium",
+  ) {
     this.roomId = roomId;
     this.language = language;
+    this.botDifficulty = botDifficulties.includes(botDifficulty)
+      ? botDifficulty
+      : "medium";
     this.roomName = roomName;
     this.requiredPlayers = requiredPlayers;
     this.players = [];

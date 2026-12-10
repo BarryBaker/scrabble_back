@@ -100,6 +100,10 @@ const letters_nl_NL = [
   { letter: "Q", points: 10, count: 1 },
 ];
 
+const alphabet_hu_HU = letters_hu_HU
+  .filter((item) => item.letter !== "")
+  .map((item) => item.letter);
+
 const alphabet_en_GB = letters_en_GB
   .filter((item) => item.letter !== "")
   .map((item) => item.letter);
@@ -112,6 +116,7 @@ module.exports = {
   letters_hu_HU,
   letters_en_GB,
   letters_nl_NL,
+  alphabet_hu_HU,
   alphabet_en_GB,
   alphabet_nl_NL,
 };

@@ -68,11 +68,16 @@ function gather_words(room, player) {
       classifiedWords.onlyUnconfirmed.push(word);
     }
   }
-// console.log(classifiedWords)
+  const placedCount = boardLetters.filter((letter) => !letter.confirmed).length;
+  const isConnectedParallelPlay =
+    classifiedWords.mixed.length > 0 &&
+    classifiedWords.onlyUnconfirmed.length === 1 &&
+    classifiedWords.onlyUnconfirmed[0].length === placedCount;
   if (
     (classifiedWords.onlyConfirmed.length > 0 ||
       classifiedWords.mixed.length > 0) &&
-    classifiedWords.onlyUnconfirmed.length > 0
+    classifiedWords.onlyUnconfirmed.length > 0 &&
+    !isConnectedParallelPlay
   ) {
     room.packBackLetters(player.name);
     return;
@@ -97,7 +102,7 @@ function gather_words(room, player) {
       return;
     }
   } else {
-    goodWords = [...classifiedWords.mixed];
+    goodWords = [...classifiedWords.mixed, ...classifiedWords.onlyUnconfirmed];
   }
   const allWords = goodWords.map((word) =>
     word.map((letter) => letter.letter).join("")

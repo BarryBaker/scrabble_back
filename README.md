@@ -22,3 +22,27 @@ Technologies Used
     •	Deployment:
     •	Frontend: Netlify
     •	Backend: Dockerized server, deployable on platforms such as Railway
+
+## Hungarian solo play
+
+Select **Hungarian** under **Quick Play vs Computer**. The server uses a
+compressed prefix index of Magyar Ispell word forms. It searches only the
+prefixes that can be built with the rack and board and treats tiles such as
+`GY` and `SZ` as one square.
+
+The index includes playable dictionary entries up to 15 tiles, forms with one
+affix up to 10 tiles, and forms with multiple affixes up to seven tiles. The
+generator checks candidate spellings with the same Hunspell dictionary used
+for player turns. The bounds keep the index compact and leave some longer
+inflections and productive compounds outside the bot's vocabulary.
+
+The server loads the supplied index on the first Hungarian bot turn. To
+regenerate it after changing `hunspell_dictionaries/hu_HU.aff` or
+`hunspell_dictionaries/hu_HU.dic`, install the Hunspell CLI and run
+`npm run build:hu-lexicon`. Run `npm test` for bot and move validation tests.
+
+The index is derived from Magyar Ispell 1.8.1 by László Németh and Ferenc
+Godó. The source dictionaries are included in `hunspell_dictionaries/` and
+the index can be rebuilt with `scripts/build-hungarian-index.js`.
+[Magyar Ispell source](https://github.com/laszlonemeth/magyarispell)
+and [Mozilla Public License 2.0](https://www.mozilla.org/en-US/MPL/2.0/).
