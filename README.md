@@ -47,3 +47,30 @@ Godó. The source dictionaries are included in `hunspell_dictionaries/` and
 the index can be rebuilt with `scripts/build-hungarian-index.js`.
 [Magyar Ispell source](https://github.com/laszlonemeth/magyarispell)
 and [Mozilla Public License 2.0](https://www.mozilla.org/en-US/MPL/2.0/).
+
+## Local PostgreSQL
+
+Run the database commands from `scrabble-server` with Node.js 20.19 or a newer
+supported Node.js release.
+Docker Compose starts a dedicated PostgreSQL 16 instance on `127.0.0.1:5434`.
+Its named volume keeps the `scrabble` database between restarts.
+
+For a fresh checkout, copy `.env.example` to `.env` and fill in both passwords
+before starting the container. `openssl rand -hex 24` can generate each password.
+Docker uses `POSTGRES_PASSWORD` to initialize its admin account. The Node database
+commands use `SCRABBLE_DB_PASSWORD` to log in as `scrabble_app`. These initial
+passwords are applied when the volume is first created.
+
+```sh
+npm ci
+docker compose up -d --wait postgres
+npm run db:migrate
+npm run db:check
+```
+
+The migration creates the `scrabble` schema. The check writes and reads a
+temporary row. Set `DATABASE_URL` in the backend environment to use a different
+database. Run migrations explicitly against the intended database.
+
+Guest gameplay runs through `npm start` and can run with PostgreSQL stopped.
+Use `docker compose stop postgres` to stop the local database and keep its volume.

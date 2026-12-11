@@ -7,15 +7,22 @@
     "test": "node --test",
     "build:hu-lexicon": "node scripts/build-hungarian-index.js",
     "start": "node server.js",
-    "dev": "nodemon server.js"
+    "dev": "nodemon server.js",
+    "db:migrate": "node db/migrate.js",
+    "db:check": "node db/check.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
     "cors": "^2.8.5",
+    "dotenv": "^17.4.2",
     "express": "^4.19.2",
+    "pg": "^8.23.1",
     "scrabble-cheater": "^3.8.0",
     "ws": "^8.17.0"
+  },
+  "devDependencies": {
+    "node-pg-migrate": "^9.0.1"
   }
 }
