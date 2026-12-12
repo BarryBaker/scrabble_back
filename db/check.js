@@ -5,11 +5,11 @@ async function checkDatabase() {
   try {
     const result = await pool.query(`
       SELECT current_database() AS name,
-             to_regnamespace('scrabble') IS NOT NULL AS migrated
+             to_regclass('scrabble.users') IS NOT NULL AS migrated
     `);
     const database = result.rows[0];
     if (!database.migrated) {
-      throw new Error("Scrabble schema is missing. Run npm run db:migrate.");
+      throw new Error("Scrabble users table is missing. Run npm run db:migrate.");
     }
 
     const [, , read] = await pool.query(`

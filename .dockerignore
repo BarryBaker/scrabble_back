@@ -1,3 +1,4 @@
 // python_app/venv
 .env
 .env.*
+node_modules

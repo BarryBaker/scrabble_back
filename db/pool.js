@@ -3,8 +3,13 @@ const { Pool } = require("pg");
 
 require("dotenv").config({ path: join(__dirname, "..", ".env"), quiet: true });
 
+function hasDatabaseConfig() {
+  const { DATABASE_URL, SCRABBLE_DB_HOST, SCRABBLE_DB_PASSWORD } = process.env;
+  return Boolean(DATABASE_URL || SCRABBLE_DB_HOST || SCRABBLE_DB_PASSWORD);
+}
+
 function databaseConfig() {
-  const { DATABASE_URL, SCRABBLE_DB_PASSWORD } = process.env;
+  const { DATABASE_URL, SCRABBLE_DB_HOST, SCRABBLE_DB_PORT, SCRABBLE_DB_PASSWORD } = process.env;
   if (DATABASE_URL) {
     return { connectionString: DATABASE_URL, connectionTimeoutMillis: 3000 };
   }
@@ -13,8 +18,8 @@ function databaseConfig() {
   }
 
   return {
-    host: "127.0.0.1",
-    port: 5434,
+    host: SCRABBLE_DB_HOST || "127.0.0.1",
+    port: SCRABBLE_DB_PORT || 5434,
     database: "scrabble",
     user: "scrabble_app",
     password: SCRABBLE_DB_PASSWORD,
@@ -30,4 +35,4 @@ function createDatabasePool() {
   return pool;
 }
 
-module.exports = { createDatabasePool, databaseConfig };
+module.exports = { createDatabasePool, databaseConfig, hasDatabaseConfig };

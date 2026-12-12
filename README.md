@@ -1,59 +1,36 @@
-Multiplayer Online Scrabble Game
+# Scrabble server
 
-Live Demo: https://poetic-zuccutto-9db83c.netlify.app/
+The Node.js backend for the Vue frontend in the sibling `scrabble-game`
+directory. It serves the lobby over HTTP and runs multiplayer and solo
+games over WebSockets in English, Dutch, and Hungarian. [Live demo](https://poetic-zuccutto-9db83c.netlify.app/).
 
-Project Description
+## Run locally
 
-This is a fully functional multiplayer online Scrabble game that allows users to create or join game rooms, play turns, and validate words using the Hunspell library. The game supports different languages for word validation, including English, Hungarian, and Dutch, ensuring a localized experience for players. The project incorporates real-time interactions through WebSocket communication, enabling seamless gameplay.
+Install the Hunspell CLI and use Node.js 20.19 or a newer supported Node.js
+release. Run these commands from this repository.
 
-Features
+```sh
+npm ci
+npm start
+```
 
-    •	Multiplayer Support: Create and join game rooms with varying player capacities.
-    •	Real-time Gameplay: WebSocket server enables smooth, real-time gameplay interactions.
-    •	Word Validation: Utilizes Hunspell for robust word validation across multiple languages.
-    •	Custom Game Settings: Set room names and player limits for tailored game experiences.
-    •	Reconnect Feature: Allows players to reconnect and continue a game if they lose connection.
+The server listens on port 3000 by default. Set `PORT` to change it.
+Run `npm test` to check the bot, word validation, and WebSocket room flow.
 
-Technologies Used
+## Developer guides
 
-    •	Frontend: Vue.js
-    •	Backend: Node.js with WebSocket for real-time interaction
-    •	Language Processing: Hunspell for word validation
-    •	Deployment:
-    •	Frontend: Netlify
-    •	Backend: Dockerized server, deployable on platforms such as Railway
-
-## Hungarian solo play
-
-Select **Hungarian** under **Quick Play vs Computer**. The server uses a
-compressed prefix index of Magyar Ispell word forms. It searches only the
-prefixes that can be built with the rack and board and treats tiles such as
-`GY` and `SZ` as one square.
-
-The index includes playable dictionary entries up to 15 tiles, forms with one
-affix up to 10 tiles, and forms with multiple affixes up to seven tiles. The
-generator checks candidate spellings with the same Hunspell dictionary used
-for player turns. In Hungarian games, every two-tile word must contain a vowel.
-The bounds keep the index compact and leave some longer
-inflections and productive compounds outside the bot's vocabulary.
-
-The server loads the supplied index on the first Hungarian bot turn. To
-regenerate it after changing `hunspell_dictionaries/hu_HU.aff` or
-`hunspell_dictionaries/hu_HU.dic`, install the Hunspell CLI and run
-`npm run build:hu-lexicon`. Run `npm test` for bot and move validation tests.
-
-The index is derived from Magyar Ispell 1.8.1 by László Németh and Ferenc
-Godó. The source dictionaries are included in `hunspell_dictionaries/` and
-the index can be rebuilt with `scripts/build-hungarian-index.js`.
-[Magyar Ispell source](https://github.com/laszlonemeth/magyarispell)
-and [Mozilla Public License 2.0](https://www.mozilla.org/en-US/MPL/2.0/).
+- [Backend structure and game flow](docs/backend.md) covers the request path,
+  shared turn handling, behavior changes, and a plan for recording sessions and
+  games in PostgreSQL.
+- [Game languages and dictionaries](docs/languages.md) explains the English and
+  Dutch DAWG caches, the Hungarian binary index, and how to add or remove a
+  language.
 
 ## Local PostgreSQL
 
-Run the database commands from `scrabble-server` with Node.js 20.19 or a newer
-supported Node.js release.
-Docker Compose starts a dedicated PostgreSQL 16 instance on `127.0.0.1:5434`.
-Its named volume keeps the `scrabble` database between restarts.
+Run the API and PostgreSQL from `scrabble-server` with Docker Compose. The API
+listens on `127.0.0.1:3000`, which the Vue development server uses. PostgreSQL
+listens on `127.0.0.1:5434` and stores accounts in a named volume.
 
 For a fresh checkout, copy `.env.example` to `.env` and fill in both passwords
 before starting the container. `openssl rand -hex 24` can generate each password.
@@ -62,15 +39,25 @@ commands use `SCRABBLE_DB_PASSWORD` to log in as `scrabble_app`. These initial
 passwords are applied when the volume is first created.
 
 ```sh
-npm ci
-docker compose up -d --wait postgres
-npm run db:migrate
-npm run db:check
+docker compose up -d --build --wait
+docker compose exec -T scrabble-server npm run db:check
 ```
 
-The migration creates the `scrabble` schema. The check writes and reads a
-temporary row. Set `DATABASE_URL` in the backend environment to use a different
-database. Run migrations explicitly against the intended database.
+The API applies pending migrations before it accepts connections. The first
+run initializes `scrabble.users` with an ID, username, password hash, and
+default language. New accounts store English (`en_GB`) for future use. The
+check verifies the table and writes and reads a temporary row.
 
-Guest gameplay runs through `npm start` and can run with PostgreSQL stopped.
-Use `docker compose stop postgres` to stop the local database and keep its volume.
+To run the Node process on the host against the Docker database, start only
+PostgreSQL and run `npm start`. The server uses `SCRABBLE_DB_PASSWORD` from
+`.env` to connect to `127.0.0.1:5434`. A server started without database
+configuration runs in guest mode. `docker compose stop` keeps the database
+volume for the next run.
+
+## Deploy with PostgreSQL
+
+When connecting a Railway or VPS database, provision PostgreSQL and set
+`DATABASE_URL` on the API service. The database role needs permission to create
+the migration table, schema, and schema objects. On the first configured
+startup, the same Docker image applies the migrations before serving traffic.
+Use the HTTPS/WSS endpoint for the deployed frontend. [Railway PostgreSQL setup](https://docs.railway.com/databases/postgresql).

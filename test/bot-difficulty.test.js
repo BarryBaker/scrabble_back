@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const Game = require("../game");
-const { bot_turn, letters_to_string } = require("../bot/bot");
+const Game = require("../src/game/game");
+const { playBotTurn, lettersToString } = require("../src/bot");
 
 const botName = "Mr. Scrabble";
 
@@ -12,6 +12,7 @@ function playOpening(difficulty) {
     { name: "Player", score: 0, surrendered: false },
   ];
   game.playerInTurn = botName;
+  game.status = "active";
 
   const rack = [..."ADIW"].map((letter) =>
     game.allLetters.find((tile) => tile.letter === letter),
@@ -22,13 +23,13 @@ function playOpening(difficulty) {
     ...game.allLetters.filter((tile) => !rack.includes(tile)),
   ];
 
-  bot_turn(game);
+  playBotTurn(game);
 
   assert.equal(game.playerInTurn, "Player");
   const played = [...game.lastPacked].sort(
     (first, second) => first.place.split("-")[2] - second.place.split("-")[2],
   );
-  return { word: letters_to_string(played), score: game.players[0].score };
+  return { word: lettersToString(played), score: game.players[0].score };
 }
 
 test("easy can pick a low-scoring or high-scoring opening", (t) => {
@@ -61,4 +62,19 @@ test("omitted and unrecognized difficulty use medium", (t) => {
 
   assert.deepEqual(playOpening(), { word: "AID", score: 8 });
   assert.deepEqual(playOpening("unknown"), { word: "AID", score: 8 });
+});
+
+test("the only active bot ends the game when it cannot play even with tiles in the bag", () => {
+  const game = new Game(1, "Solo game", 2, "en_GB");
+  const bot = { name: botName, score: 0, surrendered: false };
+  game.players = [bot, { name: "Player", score: 0, surrendered: true }];
+  game.playerInTurn = botName;
+  game.status = "active";
+  game.allLetters.find(({ letter }) => letter === "Q").place = `player-${botName}`;
+
+  playBotTurn(game);
+
+  assert.equal(bot.surrendered, true);
+  assert.equal(game.status, "finished");
+  assert.ok(game.bag().length > 0);
 });

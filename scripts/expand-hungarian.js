@@ -1,19 +1,19 @@
 const fs = require("node:fs");
-const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { createInterface } = require("node:readline");
 const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
-const boardSize = require("../initialBoard").length;
-const { letters_hu_HU } = require("../letters");
-const { isAllowedHungarianWord } = require("../hungarian-word-rules");
+const { BOARD_SIZE } = require("../src/game/constants");
+const { getLanguage } = require("../src/languages");
+const { lexiconAsset } = require("../src/languages/assets");
 
-const dictionary = path.resolve(__dirname, "../hunspell_dictionaries/hu_HU");
+const { code, letters, isAllowedWord } = getLanguage("hu_HU");
+const dictionary = lexiconAsset(code, "dictionary");
 // Longer affixed forms dominate the output. Keep all base words that fit the
 // board and prioritize shorter forms when expanding the affix rules.
 const maxDirectTiles = 10;
 const maxStackedTiles = 7;
-const tiles = letters_hu_HU.map(({ letter }) => letter.toLowerCase());
+const tiles = letters.map(({ letter }) => letter.toLowerCase());
 const singleTiles = new Set(tiles.filter((tile) => tile.length === 1));
 const doubleTiles = new Set(tiles.filter((tile) => tile.length === 2));
 
@@ -139,7 +139,7 @@ function* applyAffixes(word, groups, prefix, { crossOnly = false, maxTiles } = {
   }
 }
 
-function addCandidate(candidates, word, maxTiles = boardSize) {
+function addCandidate(candidates, word, maxTiles = BOARD_SIZE) {
   const spelling = word.normalize("NFC").toLowerCase();
   if (spelling.length < 2 || spelling.length > maxTiles * 2) return;
   if (spelling.length === 2 && !(singleTiles.has(spelling[0]) && singleTiles.has(spelling[1]))) {
@@ -243,7 +243,7 @@ async function filterGameWords(words) {
     if (line) {
       correct ||= line.startsWith("*") || line.startsWith("+");
     } else {
-      if (correct && isAllowedHungarianWord(words[index])) playable.push(words[index]);
+      if (correct && isAllowedWord(words[index])) playable.push(words[index]);
       index++;
       correct = false;
     }

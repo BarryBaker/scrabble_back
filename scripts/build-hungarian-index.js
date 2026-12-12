@@ -1,7 +1,10 @@
 const fs = require("node:fs");
 const { gzipSync } = require("node:zlib");
 const { expandHungarianWords } = require("./expand-hungarian");
-const { indexPath, magic, headerSize, characterBits } = require("../bot/hungarian-lexicon");
+const { getLanguage } = require("../src/languages");
+const { magic, headerSize, characterBits } = require("../src/languages/binary-lexicon");
+
+const { indexPath } = getLanguage("hu_HU").bot;
 
 function buildIndex(words) {
   const states = [];

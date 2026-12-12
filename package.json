@@ -18,11 +18,9 @@
     "cors": "^2.8.5",
     "dotenv": "^17.4.2",
     "express": "^4.19.2",
+    "node-pg-migrate": "^9.0.1",
     "pg": "^8.23.1",
     "scrabble-cheater": "^3.8.0",
     "ws": "^8.17.0"
-  },
-  "devDependencies": {
-    "node-pg-migrate": "^9.0.1"
   }
 }

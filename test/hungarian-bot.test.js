@@ -1,17 +1,16 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const Game = require("../game");
-const { bot_turn, letters_to_string } = require("../bot/bot");
-const { extend_left } = require("../bot/extend_left");
-const { createTileSearch } = require("../bot/tile-search");
-const { getHungarianLexicon } = require("../bot/hungarian-lexicon");
-const { alphabet_hu_HU, letters_hu_HU } = require("../letters");
-const { gather_words } = require("../websocket/turnUtils");
-const { turn } = require("../websocket/turn");
-const { checkWordWithHunspell, validateWords } = require("../hunspell");
+const Game = require("../src/game/game");
+const { playBotTurn, lettersToString } = require("../src/bot");
+const { extendLeft } = require("../src/bot/extend");
+const { createTileSearch } = require("../src/bot/tile-search");
+const { collectTurnWords } = require("../src/game/turn-words");
+const { getLanguage, getBotLexicon } = require("../src/languages");
+const { checkWordWithHunspell, validateWords } = require("../src/languages/hunspell");
 
 const botName = "Mr. Scrabble";
-const pointsByLetter = new Map(letters_hu_HU.map(({ letter, points }) => [letter, points]));
+const { alphabet, letters } = getLanguage("hu_HU");
+const pointsByLetter = new Map(letters.map(({ letter, points }) => [letter, points]));
 const verticalDob = [
   ["D", 7, 7],
   ["O", 8, 7],
@@ -32,6 +31,7 @@ function makeGame(rack, board = [], bag = ["A"]) {
     { name: "Player", score: 0, surrendered: false },
   ];
   game.playerInTurn = botName;
+  game.status = "active";
 
   let nextId = 1;
   function makeTile(letter, place, confirmed = false) {
@@ -55,6 +55,12 @@ function makeGame(rack, board = [], bag = ["A"]) {
   return game;
 }
 
+function submitHumanTurn(game) {
+  const player = game.players[1];
+  game.playerInTurn = player.name;
+  return game.submitTurn(player);
+}
+
 test("Hungarian turn validation rejects consonant pairs accepted by Hunspell", async () => {
   assert.equal(await checkWordWithHunspell("cg", "hu_HU"), true);
   assert.equal(await checkWordWithHunspell("lm", "hu_HU"), true);
@@ -67,24 +73,24 @@ test("Hungarian turn validation rejects consonant pairs accepted by Hunspell", a
 });
 
 test("the Hungarian index retains spellings that can be played with three tiles", () => {
-  const lexicon = getHungarianLexicon();
+  const lexicon = getBotLexicon("hu_HU");
   assert.equal(lexicon.isValidWord("CG"), false);
   assert.equal(lexicon.isValidWord("LM"), false);
   assert.equal(lexicon.isValidWord("DZS"), true);
 
   const twoTiles = makeGame(["D", "ZS"]);
-  assert.equal(bot_turn(twoTiles), undefined);
+  assert.equal(playBotTurn(twoTiles), undefined);
   assert.deepEqual(twoTiles.lastPacked, []);
 
   const threeTiles = makeGame(["D", "Z", "S"]);
-  const moves = bot_turn(threeTiles);
-  assert.ok(moves.some((word) => letters_to_string(word) === "DZS"));
+  const moves = playBotTurn(threeTiles);
+  assert.ok(moves.some((word) => lettersToString(word) === "DZS"));
 });
 
 test("the Hungarian bot rejects an otherwise valid word that makes a consonant-pair cross", () => {
   const game = makeGame(["SZ"], [["T", 6, 8], ["A", 7, 7]]);
 
-  const moves = bot_turn(game);
+  const moves = playBotTurn(game);
   // The horizontal ASZ would also make T + SZ. The vertical ASZ is legal.
   assert.ok(moves.every((word) => word.every(({ place }) => place !== "board-7-8")));
   assert.deepEqual(game.lastPacked.map(({ place }) => place), ["board-8-7"]);
@@ -93,15 +99,7 @@ test("the Hungarian bot rejects an otherwise valid word that makes a consonant-p
 test("a live Hungarian turn counts a digraph as one tile", { timeout: 3000 }, async () => {
   const game = makeGame([], [["D", 7, 7, false], ["ZS", 7, 8, false]]);
   const player = game.players[1];
-  game.playerInTurn = player.name;
-  await new Promise((resolve) => {
-    const packBackLetters = game.packBackLetters.bind(game);
-    game.packBackLetters = (playerName) => {
-      packBackLetters(playerName);
-      resolve();
-    };
-    turn(game, player);
-  });
+  await submitHumanTurn(game);
 
   assert.equal(player.score, 0);
   assert.equal(game.playerInTurn, player.name);
@@ -112,7 +110,7 @@ test("a live Hungarian turn counts a digraph as one tile", { timeout: 3000 }, as
 test("plays a Hungarian digraph as one tile in an opening word", () => {
   const game = makeGame(["GY", "Ű", "R"]);
 
-  bot_turn(game);
+  playBotTurn(game);
 
   assert.deepEqual(game.lastPacked.map(({ letter, place }) => [letter, place]), [
     ["GY", "board-7-7"],
@@ -126,9 +124,9 @@ test("plays a Hungarian digraph as one tile in an opening word", () => {
 test("keeps distinct tile placements for the same Hungarian spelling", () => {
   const game = makeGame(["SZ", "S", "Z", "Ó"]);
 
-  const candidates = bot_turn(game);
+  const candidates = playBotTurn(game);
   const spellings = candidates
-    .filter((word) => letters_to_string(word) === "SZÓ")
+    .filter((word) => lettersToString(word) === "SZÓ")
     .map((word) => word.map(({ letter }) => letter).join(" "));
 
   assert.deepEqual(spellings.sort(), ["S Z Ó", "SZ Ó"]);
@@ -137,9 +135,9 @@ test("keeps distinct tile placements for the same Hungarian spelling", () => {
 test("searches inflected forms and awards a seven-tile bonus", () => {
   const game = makeGame(["F", "A", "L", "A", "K", "A", "T"]);
 
-  const candidates = bot_turn(game);
+  const candidates = playBotTurn(game);
 
-  assert.ok(candidates.some((word) => letters_to_string(word) === "FALAKAT"));
+  assert.ok(candidates.some((word) => lettersToString(word) === "FALAKAT"));
   assert.equal(game.lastPacked.length, 7);
   assert.ok(game.players[0].score >= 70);
 });
@@ -147,7 +145,7 @@ test("searches inflected forms and awards a seven-tile bonus", () => {
 test("the bot extends DOB and skips a JÓ connected only through DOBJ", () => {
   const game = makeGame(["J", "Ó"], verticalDob);
 
-  const candidates = bot_turn(game);
+  const candidates = playBotTurn(game);
 
   assert.ok(candidates.every((word) => word.some((tile) => tile.confirmed)));
   assert.deepEqual(game.lastPacked.map(({ letter, place }) => [letter, place]), [
@@ -156,14 +154,14 @@ test("the bot extends DOB and skips a JÓ connected only through DOBJ", () => {
   assert.equal(game.players[0].score, 9);
 });
 
-test("rejects a human JÓ connected only through DOBJ", () => {
+test("rejects a human JÓ connected only through DOBJ", async () => {
   const game = makeGame([], [
     ...verticalDob,
     ["J", 10, 7, false],
     ["Ó", 10, 8, false],
   ]);
 
-  assert.equal(gather_words(game, game.players[1]), undefined);
+  assert.equal(await submitHumanTurn(game), undefined);
   const rack = game.allLetters.filter(({ place }) => place === "player-Player");
   assert.deepEqual(rack.map(({ letter }) => letter), ["J", "Ó"]);
 });
@@ -171,7 +169,7 @@ test("rejects a human JÓ connected only through DOBJ", () => {
 test("the bot scores a straight extension and its perpendicular word", () => {
   const game = makeGame(["K", "I"], crossingBoard);
 
-  bot_turn(game);
+  playBotTurn(game);
 
   assert.deepEqual(game.lastPacked.map(({ letter, place }) => [letter, place]), [
     ["K", "board-8-8"],
@@ -189,10 +187,10 @@ test("the bot checks perpendicular words before the anchor in a straight extensi
     ["L", 9, 9],
   ]);
 
-  const candidates = bot_turn(game);
+  const candidates = playBotTurn(game);
   const spellings = candidates
     .filter((word) => word[0].place === "board-8-7")
-    .map(letters_to_string);
+    .map(lettersToString);
 
   assert.ok(spellings.includes("ÉKÉ")); // Its first É forms LÉ above it.
   assert.ok(!spellings.includes("OKÉ")); // Its O would form LO above it.
@@ -205,19 +203,19 @@ test("accepts a straight human extension and its perpendicular word", () => {
     ["I", 10, 8, false],
   ]);
 
-  const { allWords } = gather_words(game, game.players[1]);
+  const { allWords } = collectTurnWords(game.allLetters);
 
   assert.deepEqual(allWords.sort(), ["OK", "OKAI"]);
 });
 
-test("rejects tiles placed on separate lines even when each forms a word", () => {
+test("rejects tiles placed on separate lines even when each forms a word", async () => {
   const game = makeGame([], [
     ...verticalDob,
     ["Ó", 7, 8, false],
     ["J", 10, 7, false],
   ]);
 
-  assert.equal(gather_words(game, game.players[1]), undefined);
+  assert.equal(await submitHumanTurn(game), undefined);
   const rack = game.allLetters.filter(({ place }) => place === "player-Player");
   assert.deepEqual(rack.map(({ letter }) => letter), ["Ó", "J"]);
 });
@@ -225,27 +223,27 @@ test("rejects tiles placed on separate lines even when each forms a word", () =>
 test("allows an empty pass after the opening", () => {
   const game = makeGame([], verticalDob);
 
-  assert.deepEqual(gather_words(game, game.players[1]), {
+  assert.deepEqual(collectTurnWords(game.allLetters), {
     goodWords: [],
     allWords: [],
   });
 });
 
-test("rejects a human move disconnected from the existing board", () => {
+test("rejects a human move disconnected from the existing board", async () => {
   const game = makeGame([], [
     ["A", 7, 7], ["J", 7, 8],
     ["GY", 9, 4, false], ["Ű", 9, 5, false], ["R", 9, 6, false],
   ]);
 
-  assert.equal(gather_words(game, game.players[1]), undefined);
+  assert.equal(await submitHumanTurn(game), undefined);
   assert.equal(game.allLetters.filter(({ place }) => place === "player-Player").length, 3);
 });
 
 test("keeps wildcard substitutions isolated when exploring digraphs", () => {
   const wildcard = { id: 1, letter: "", points: null, isWild: true };
-  const matches = extend_left(
+  const matches = extendLeft(
     7, 7, 1, [wildcard], new Map([["7,6", ["GY", "SZ"]]]),
-    createTileSearch(getHungarianLexicon(), alphabet_hu_HU, letters_hu_HU),
+    createTileSearch(getBotLexicon("hu_HU"), alphabet, letters),
   );
 
   assert.deepEqual(matches.map(([prefix]) => prefix[0].letter).sort(), ["GY", "SZ"]);
@@ -256,7 +254,7 @@ test("keeps wildcard substitutions isolated when exploring digraphs", () => {
 test("exchanges tiles when no Hungarian opening fits", () => {
   const game = makeGame(["Ű"]);
 
-  bot_turn(game);
+  playBotTurn(game);
 
   assert.deepEqual(game.lastPacked, []);
   assert.equal(game.players[0].score, 0);
@@ -266,7 +264,7 @@ test("exchanges tiles when no Hungarian opening fits", () => {
 test("surrenders when no Hungarian move fits and the bag is empty", () => {
   const game = makeGame(["Ű"], [], []);
 
-  bot_turn(game);
+  playBotTurn(game);
 
   assert.deepEqual(game.lastPacked, []);
   assert.equal(game.players[0].surrendered, true);

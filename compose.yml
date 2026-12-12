@@ -1,4 +1,21 @@
 services:
+  scrabble-server:
+    build: .
+    environment:
+      SCRABBLE_DB_HOST: postgres
+      SCRABBLE_DB_PORT: 5432
+      SCRABBLE_DB_PASSWORD: "${SCRABBLE_DB_PASSWORD:?Set SCRABBLE_DB_PASSWORD in .env}"
+    ports:
+      - "127.0.0.1:${SCRABBLE_SERVER_PORT:-3000}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "http://127.0.0.1:3000/rooms"]
+      interval: 2s
+      timeout: 3s
+      retries: 10
+
   postgres:
     image: postgres:16
     restart: unless-stopped
