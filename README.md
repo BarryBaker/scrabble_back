@@ -81,8 +81,9 @@ service variables together:
 | `SCRABBLE_DB_PASSWORD` | Password for the `scrabble_app` database role |
 
 Clear `DATABASE_URL` when using the tunnel. Keep the Dockerfile's default
-startup command. Railway checks `/rooms` after startup, which succeeds once
-the SSH tunnel is up and the backend has applied the database migrations.
+startup command and set the Railway service's deployment healthcheck path to
+`/rooms`. The endpoint responds after the backend has applied the migrations
+through the SSH tunnel.
 Run `npm run db:check` from a shell in the running deployment to verify database
 reads and writes. The management shell must use `SCRABBLE_DB_HOST=127.0.0.1`
 and `SCRABBLE_DB_PORT=5434` to reach the running tunnel.
