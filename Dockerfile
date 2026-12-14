@@ -7,6 +7,7 @@ RUN apt-get update && apt-get install -y \
     python3 \
     python3-pip \
     python3-venv \
+    openssh-client \
     curl \
     wget \
  && apt-get clean && rm -rf /var/lib/apt/lists/*
@@ -22,4 +23,5 @@ RUN npm ci --omit=dev
 COPY . .
 
 EXPOSE 3000
-CMD ["npm", "start"]
+ENTRYPOINT ["python3", "scripts/docker-start.py"]
+CMD ["node", "server.js"]

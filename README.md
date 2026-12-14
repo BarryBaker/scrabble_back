@@ -61,3 +61,28 @@ When connecting a Railway or VPS database, provision PostgreSQL and set
 the migration table, schema, and schema objects. On the first configured
 startup, the same Docker image applies the migrations before serving traffic.
 Use the HTTPS/WSS endpoint for the deployed frontend. [Railway PostgreSQL setup](https://docs.railway.com/databases/postgresql).
+
+### Railway with PostgreSQL on the VPS
+
+Keep the VPS PostgreSQL container published on `127.0.0.1:5433`. Create a
+database named `scrabble` owned by the dedicated login role `scrabble_app`.
+The role owns the database so it can apply migrations at startup.
+
+The Railway image can open an SSH tunnel to that port. Give `scrabble-tunnel`
+its own VPS SSH key and restrict the account to local TCP forwarding to
+`127.0.0.1:5433`, with no shell sessions or password login. Set these Railway
+service variables together:
+
+| Variable | Value |
+| --- | --- |
+| `SCRABBLE_SSH_HOST` | VPS hostname or IP address on SSH port 22 |
+| `SCRABBLE_SSH_PRIVATE_KEY` | Private key for `scrabble-tunnel`, including its header and footer |
+| `SCRABBLE_SSH_KNOWN_HOSTS` | VPS hostname or IP followed by its verified SSH host public key |
+| `SCRABBLE_DB_PASSWORD` | Password for the `scrabble_app` database role |
+
+Clear `DATABASE_URL` when using the tunnel. Keep the Dockerfile's default
+startup command. Railway checks `/rooms` after startup, which succeeds once
+the SSH tunnel is up and the backend has applied the database migrations.
+Run `npm run db:check` from a shell in the running deployment to verify database
+reads and writes. The management shell must use `SCRABBLE_DB_HOST=127.0.0.1`
+and `SCRABBLE_DB_PORT=5434` to reach the running tunnel.
