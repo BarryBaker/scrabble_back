@@ -2,11 +2,21 @@ const { randomUUID } = require("node:crypto");
 const { playBotTurn } = require("../bot");
 const { DEFAULT_LANGUAGE, hasLanguage } = require("../languages");
 const { bindSocket, send } = require("../websocket/connection");
-const { createGuest, isDefaultGuestName, nameKey, publicUser } = require("../websocket/users");
+const {
+  createGuest,
+  isDefaultGuestName,
+  nameKey,
+  publicUser,
+} = require("../websocket/users");
 const { BOT_NAME } = require("./constants");
 const { GameStore } = require("./store");
 
-const ACCOUNT_ACTIONS = new Set(["sign-up", "log-in", "log-out", "resume-session"]);
+const ACCOUNT_ACTIONS = new Set([
+  "sign-up",
+  "log-in",
+  "log-out",
+  "resume-session",
+]);
 
 const GAME_ACTIONS = new Map([
   ["update-board-cell", (game, player, data) => game.placeTile(player, data)],
@@ -18,22 +28,67 @@ const GAME_ACTIONS = new Map([
 ]);
 
 function registeredUser(account) {
-  const username = typeof account?.username === "string"
-    ? account.username.trim()
-    : "";
-  if (typeof account?.id === "string" && account.id.trim() && username && username !== BOT_NAME) {
+  const username =
+    typeof account?.username === "string" ? account.username.trim() : "";
+  if (
+    typeof account?.id === "string" &&
+    account.id.trim() &&
+    username &&
+    username !== BOT_NAME
+  ) {
     return { type: "registered", id: account.id, username };
   }
 }
 
-function createGameService({ accounts, onError = console.error, resolveRegisteredUser } = {}) {
-  const games = new GameStore((player, message) => send(player.ws, message));
+function createGameService({
+  accounts,
+  history,
+  onError = console.error,
+  reconnectTimeoutMs = 30 * 60 * 1000,
+  resolveRegisteredUser,
+} = {}) {
+  const games = new GameStore(
+    (player, message) => send(player.ws, message),
+    history ? recordMove : undefined,
+  );
   const connections = new Map();
   const pendingNames = new Set();
+  const reconnectTimers = new Map();
+  const historyWrites = new WeakMap();
+
+  function recordHistory(game, write) {
+    if (!history) return;
+    const { id, mode, language, requiredPlayers } = game;
+    const previous = historyWrites.get(game) ?? Promise.resolve();
+    // Dependent writes wait for this game's previous transitions to succeed.
+    const pending = previous.then(async () => {
+      try {
+        await write({ id, mode, language, requiredPlayers });
+      } catch (error) {
+        onError(
+          new Error(`Could not record history for game ${id}.`, {
+            cause: error,
+          }),
+        );
+        throw error;
+      }
+    });
+    historyWrites.set(game, pending);
+    void pending.catch(() => {});
+  }
+
+  function recordMove(game, move) {
+    recordHistory(game, ({ id }) => history.recordMove(id, move));
+  }
+
+  function participant({ name, user }) {
+    return { name, userId: user?.id ?? null };
+  }
 
   function* occupiedNames(exceptConnection) {
     for (const connection of connections.values()) {
-      if (connection !== exceptConnection && connection.user) yield connection.user.username;
+      if (connection !== exceptConnection && connection.user)
+        yield connection.user.username;
     }
     for (const game of games.values()) {
       for (const player of game.players) yield player.name;
@@ -49,7 +104,8 @@ function createGameService({ accounts, onError = console.error, resolveRegistere
   }
 
   function listLobby() {
-    return games.waiting()
+    return games
+      .waiting()
       .filter((game) => game.players.length < game.requiredPlayers)
       .map((game) => ({
         roomId: game.id,
@@ -73,47 +129,125 @@ function createGameService({ accounts, onError = console.error, resolveRegistere
     player.ws = null;
   }
 
+  function clearReconnectTimer(player) {
+    clearTimeout(reconnectTimers.get(player));
+    reconnectTimers.delete(player);
+  }
+
   function attachPlayer(game, player, connection) {
+    clearReconnectTimer(player);
     detachPlayer(player);
     player.ws = connection.socket;
     connection.membership = { game, player };
   }
 
-  function seatPlayer(game, connection, user) {
+  function seatPlayer(game, connection, user, timestamp) {
     const renamed = user !== connection.user;
     connection.user = user;
-    const player = { name: user.username, user, ws: null, score: 0, surrendered: false };
+    const player = {
+      name: user.username,
+      user,
+      ws: null,
+      score: 0,
+      surrendered: false,
+    };
     if (user.type === "guest") player.guestToken = randomUUID();
     game.players.push(player);
     attachPlayer(game, player, connection);
+    // logGame(game, "joined", {
+    //   playerId: user.id ?? null,
+    //   playerName: player.name,
+    //   timestamp,
+    // });
     return { player, renamed };
   }
 
-  function removeGame(game) {
-    for (const player of game.players) detachPlayer(player);
+  function logGame(game, event, details) {
+    const entry = { gameId: game.id, ...details };
+    console.log(`[game] ${event} ${JSON.stringify(entry)}`);
+  }
+
+  // function logPlayerLeft(game, player, timestamp) {
+  //   logGame(game, "left", {
+  //     playerName: player.name,
+  //     timestamp,
+  //   });
+  // }
+
+  function removeGame(game, { timestamp, abandonedBy = null, result = null }) {
+    if (games.get(game.id) !== game) return;
+    recordHistory(game, (entry) =>
+      history.endGame(entry, { timestamp, abandonedBy, result }),
+    );
     games.remove(game.id);
+    for (const player of game.players) {
+      clearReconnectTimer(player);
+      detachPlayer(player);
+    }
+    // logGame(game, "ended", {
+    //   ...(game.status === "finished" && { scores: result }),
+    //   timestamp,
+    // });
+  }
+
+  function cancelGame(game, player) {
+    const timestamp = new Date().toISOString();
+    const started = game.status === "active";
+    game.cancel(started ? player : undefined);
+    // logPlayerLeft(game, player, timestamp);
+    removeGame(game, {
+      timestamp,
+      abandonedBy: started ? player.name : null,
+      result: started ? game.scores() : null,
+    });
   }
 
   function leaveWaitingGame(game, player) {
     game.players.splice(game.players.indexOf(player), 1);
     detachPlayer(player);
     if (game.players.length === 0) {
-      game.cancel();
-      removeGame(game);
+      cancelGame(game, player);
+      return;
     }
+    const timestamp = new Date().toISOString();
+    // logPlayerLeft(game, player, timestamp);
+    const seat = participant(player);
+    recordHistory(game, (entry) => history.leaveGame(entry, seat, timestamp));
+  }
+
+  function waitForReconnect(game, player) {
+    const timer = setTimeout(() => {
+      reconnectTimers.delete(player);
+      if (game.status !== "active" || player.ws) return;
+      cancelGame(game, player);
+      broadcastLobby();
+    }, reconnectTimeoutMs);
+    timer.unref();
+    reconnectTimers.set(player, timer);
+  }
+
+  function startGame(game, bot) {
+    game.startGame();
+    const timestamp = new Date().toISOString();
+    // logGame(game, "started", { timestamp });
+    const botSeat = bot && participant(bot);
+    recordHistory(game, (entry) =>
+      history.startGame(entry, timestamp, botSeat),
+    );
+    continueGame(game);
   }
 
   function continueGame(game) {
-    if (game.status !== "active") {
-      removeGame(game);
-      return;
+    if (game.status === "active" && game.playerInTurn === BOT_NAME) {
+      playBotTurn(game);
     }
-    if (game.playerInTurn !== BOT_NAME) return;
 
-    playBotTurn(game);
-    if (game.status !== "active") {
-      removeGame(game);
-    } else if (game.playerInTurn === BOT_NAME) {
+    if (game.status === "finished") {
+      removeGame(game, {
+        timestamp: new Date().toISOString(),
+        result: game.scores(),
+      });
+    } else if (game.status === "active" && game.playerInTurn === BOT_NAME) {
       // When the bot is the only player left, yield between its turns.
       setImmediate(() => {
         try {
@@ -135,7 +269,10 @@ function createGameService({ accounts, onError = console.error, resolveRegistere
   }
 
   function announceUser(connection) {
-    send(connection.socket, { type: "user-updated", user: publicUser(connection.user) });
+    send(connection.socket, {
+      type: "user-updated",
+      user: publicUser(connection.user),
+    });
   }
 
   function roomError(connection, message) {
@@ -148,12 +285,20 @@ function createGameService({ accounts, onError = console.error, resolveRegistere
     connection.roomPending = true;
     try {
       const registered = await accounts.hasUsername(guest.username);
-      if (!connections.has(connection.socket) || connection.user !== previousUser) return;
-      if (registered) return roomError(connection, "That screen name is already in use.");
+      if (
+        !connections.has(connection.socket) ||
+        connection.user !== previousUser
+      )
+        return;
+      if (registered)
+        return roomError(connection, "That screen name is already in use.");
       return onAccepted(guest);
     } catch (error) {
       onError(error);
-      roomError(connection, "The server could not check that screen name. Try again.");
+      roomError(
+        connection,
+        "The server could not check that screen name. Try again.",
+      );
     } finally {
       connection.roomPending = false;
       pendingNames.delete(key);
@@ -165,59 +310,92 @@ function createGameService({ accounts, onError = console.error, resolveRegistere
       return roomError(connection, "A table request is already in progress.");
     }
     const { user } = connection;
-    const requested = typeof screenName === "string" ? screenName.trim().normalize("NFC") : "";
-    if (user.type === "registered" || !requested || requested === user.username) return onAccepted(user);
+    const requested =
+      typeof screenName === "string" ? screenName.trim().normalize("NFC") : "";
+    if (user.type === "registered" || !requested || requested === user.username)
+      return onAccepted(user);
+    if (history && /[\u0000\uD800-\uDFFF]/u.test(requested)) {
+      return roomError(
+        connection,
+        "That screen name contains unsupported characters.",
+      );
+    }
 
     const key = nameKey(requested);
     if (isDefaultGuestName(requested) || key === nameKey(BOT_NAME)) {
       return roomError(connection, "That screen name is reserved.");
     }
-    if (nameIsTaken(key, connection)) return roomError(connection, "That screen name is already in use.");
+    if (nameIsTaken(key, connection))
+      return roomError(connection, "That screen name is already in use.");
 
     const guest = { type: "guest", username: requested };
-    return accounts ? checkGuestAlias(connection, guest, key, onAccepted) : onAccepted(guest);
+    return accounts
+      ? checkGuestAlias(connection, guest, key, onAccepted)
+      : onAccepted(guest);
   }
 
   async function handleAccountAction(connection, data) {
     const action = data.type;
-    const fail = (message, code) => send(connection.socket, { type: "auth-error", action, message, code });
-    const succeed = (recipient, token) => send(recipient.socket, {
-      type: "auth-success", action, user: publicUser(recipient.user), token,
-    });
+    const fail = (message, code) =>
+      send(connection.socket, { type: "auth-error", action, message, code });
+    const succeed = (recipient, token) =>
+      send(recipient.socket, {
+        type: "auth-success",
+        action,
+        user: publicUser(recipient.user),
+        token,
+      });
 
-    if (connection.accountPending) return fail("An account request is already in progress.");
+    if (connection.accountPending)
+      return fail("An account request is already in progress.");
     if (action === "log-out") {
       const token = connection.accountToken;
       if (token) accounts.endSession(token);
       for (const recipient of connections.values()) {
-        if (recipient !== connection && (!token || recipient.accountToken !== token)) continue;
+        if (
+          recipient !== connection &&
+          (!token || recipient.accountToken !== token)
+        )
+          continue;
         recipient.accountToken = null;
-        if (recipient.user.type === "registered") recipient.user = createGuest(occupiedNames());
+        if (recipient.user.type === "registered")
+          recipient.user = createGuest(occupiedNames());
         succeed(recipient);
       }
       return;
     }
-    if (connection.user.type === "registered") return fail("Log out before signing in again.");
+    if (connection.user.type === "registered")
+      return fail("Log out before signing in again.");
     if (action === "resume-session") {
       const user = registeredUser(accounts?.resumeSession(data.token));
-      if (!user) return fail("Your session has ended. Log in again.", "invalid-session");
+      if (!user)
+        return fail("Your session has ended. Log in again.", "invalid-session");
       connection.user = user;
       connection.accountToken = data.token;
       return succeed(connection, data.token);
     }
-    if (!accounts) return fail("Accounts require a PostgreSQL connection. Check the server's database configuration.");
+    if (!accounts)
+      return fail(
+        "Accounts require a PostgreSQL connection. Check the server's database configuration.",
+      );
 
-    const signupName = action === "sign-up" && typeof data.username === "string"
-      ? data.username.trim()
-      : "";
-    const claimedName = signupName && !isDefaultGuestName(signupName) ? nameKey(signupName) : "";
+    const signupName =
+      action === "sign-up" && typeof data.username === "string"
+        ? data.username.trim()
+        : "";
+    const claimedName =
+      signupName && !isDefaultGuestName(signupName) ? nameKey(signupName) : "";
     if (claimedName) {
-      if (nameIsTaken(claimedName, connection)) return fail("That username is already taken.");
+      if (nameIsTaken(claimedName, connection))
+        return fail("That username is already taken.");
       pendingNames.add(claimedName);
     }
     connection.accountPending = true;
     try {
-      const { account, error } = action === "sign-up" ? await accounts.signUp(data) : await accounts.logIn(data);
+      const { account, error } =
+        action === "sign-up"
+          ? await accounts.signUp(data)
+          : await accounts.logIn(data);
       if (!connections.has(connection.socket)) return;
       if (error) return fail(error);
 
@@ -227,7 +405,9 @@ function createGameService({ accounts, onError = console.error, resolveRegistere
       connection.accountToken = accounts.startSession(account);
       succeed(connection, connection.accountToken);
     } catch (error) {
-      onError(new Error(`Account request failed (${error.code || error.name}).`));
+      onError(
+        new Error(`Account request failed (${error.code || error.name}).`),
+      );
       fail("The server could not process that account request. Try again.");
     } finally {
       connection.accountPending = false;
@@ -236,7 +416,11 @@ function createGameService({ accounts, onError = console.error, resolveRegistere
   }
 
   function createGame(connection, data, solo) {
-    if (connection.membership) return roomError(connection, "Leave your current room before creating a new one.");
+    if (connection.membership)
+      return roomError(
+        connection,
+        "Leave your current room before creating a new one.",
+      );
     const language = data.lang === undefined ? DEFAULT_LANGUAGE : data.lang;
     const requiredPlayers =
       solo || data.playerCnt === undefined ? 2 : Number(data.playerCnt);
@@ -253,15 +437,40 @@ function createGameService({ accounts, onError = console.error, resolveRegistere
     }
 
     return withScreenName(connection, data.screenName, (user) => {
-      if (connection.membership) return roomError(connection, "Leave your current room before creating a new one.");
-      const game = games.create({ requiredPlayers, language, difficulty: data.difficulty });
-      const { player, renamed } = seatPlayer(game, connection, user);
+      if (connection.membership)
+        return roomError(
+          connection,
+          "Leave your current room before creating a new one.",
+        );
+      const mode = solo ? "solo" : "multiplayer";
+      const game = games.create({
+        mode,
+        requiredPlayers,
+        language,
+        difficulty: data.difficulty,
+      });
+      const timestamp = new Date().toISOString();
+      // logGame(game, "created", {
+      //   mode,
+      //   language,
+      //   requiredPlayers,
+      //   timestamp,
+      // });
+      const { player, renamed } = seatPlayer(game, connection, user, timestamp);
+      const creator = participant(player);
+      recordHistory(game, (entry) =>
+        history.createGame(entry, creator, timestamp),
+      );
       if (solo) {
-        game.players.push({
-          name: BOT_NAME, user: null, ws: null, score: 0, surrendered: false,
-        });
-        game.startGame();
-        continueGame(game);
+        const bot = {
+          name: BOT_NAME,
+          user: null,
+          ws: null,
+          score: 0,
+          surrendered: false,
+        };
+        game.players.push(bot);
+        startGame(game, bot);
       } else {
         broadcastLobby();
         announceSeat(game, player);
@@ -273,28 +482,58 @@ function createGameService({ accounts, onError = console.error, resolveRegistere
   function joinGame(connection, game, screenName) {
     if (!game) return;
     const { user, membership } = connection;
-    const accountAlreadySeated = user.type === "registered" && game.players.some(({ user: seated }) => (
-      seated?.type === "registered" && seated.id === user.id
-    ));
+    const accountAlreadySeated =
+      user.type === "registered" &&
+      game.players.some(
+        ({ user: seated }) =>
+          seated?.type === "registered" && seated.id === user.id,
+      );
     if (membership?.game === game || accountAlreadySeated) {
       return roomError(connection, "You are already in this table.");
     }
-    if (membership) return roomError(connection, "Leave your current room before joining another one.");
-    if (game.status !== "waiting" || game.players.length >= game.requiredPlayers) return;
+    if (membership)
+      return roomError(
+        connection,
+        "Leave your current room before joining another one.",
+      );
+    if (
+      game.status !== "waiting" ||
+      game.players.length >= game.requiredPlayers
+    )
+      return;
 
     return withScreenName(connection, screenName, (seatedUser) => {
-      if (connection.membership) return roomError(connection, "Leave your current room before joining another one.");
-      if (game.status !== "waiting" || game.players.length >= game.requiredPlayers) {
+      if (connection.membership)
+        return roomError(
+          connection,
+          "Leave your current room before joining another one.",
+        );
+      if (
+        game.status !== "waiting" ||
+        game.players.length >= game.requiredPlayers
+      ) {
         return roomError(connection, "This table is no longer available.");
       }
-      if (game.players.some(({ name }) => nameKey(name) === nameKey(seatedUser.username))) {
+      if (
+        game.players.some(
+          ({ name }) => nameKey(name) === nameKey(seatedUser.username),
+        )
+      ) {
         return roomError(connection, "That screen name is already in use.");
       }
 
-      const { player, renamed } = seatPlayer(game, connection, seatedUser);
+      const timestamp = new Date().toISOString();
+      const { player, renamed } = seatPlayer(
+        game,
+        connection,
+        seatedUser,
+        timestamp,
+      );
+      const seat = participant(player);
+      recordHistory(game, (entry) => history.joinGame(entry, seat, timestamp));
       broadcastLobby();
       if (game.players.length === game.requiredPlayers) {
-        game.startGame();
+        startGame(game);
       } else {
         announceSeat(game, player);
       }
@@ -307,8 +546,7 @@ function createGameService({ accounts, onError = console.error, resolveRegistere
 
     const { game, player } = connection.membership;
     if (game.status === "active") {
-      game.cancel(player);
-      removeGame(game);
+      cancelGame(game, player);
     } else if (game.status === "waiting") {
       leaveWaitingGame(game, player);
     }
@@ -319,9 +557,17 @@ function createGameService({ accounts, onError = console.error, resolveRegistere
     const { membership, user } = connection;
     const player = game?.players.find(({ user: owner, guestToken: token }) => {
       if (typeof guestToken === "string") return token === guestToken;
-      return user.type === "registered" && owner?.type === "registered" && owner.id === user.id;
+      return (
+        user.type === "registered" &&
+        owner?.type === "registered" &&
+        owner.id === user.id
+      );
     });
-    if (game?.status !== "active" || !player || (membership && membership.player !== player)) {
+    if (
+      game?.status !== "active" ||
+      !player ||
+      (membership && membership.player !== player)
+    ) {
       send(connection.socket, { type: "failed-to-reconnect" });
       return;
     }
@@ -333,8 +579,12 @@ function createGameService({ accounts, onError = console.error, resolveRegistere
         connection.user = player.user;
         announceUser(connection);
       }
-      if (previousConnection && previousConnection !== connection &&
-          previousConnection.user.type === "guest" && previousConnection.user.username === player.name) {
+      if (
+        previousConnection &&
+        previousConnection !== connection &&
+        previousConnection.user.type === "guest" &&
+        previousConnection.user.username === player.name
+      ) {
         previousConnection.user = createGuest(occupiedNames());
         announceUser(previousConnection);
       }
@@ -344,7 +594,8 @@ function createGameService({ accounts, onError = console.error, resolveRegistere
 
   async function handleMessage(connection, data) {
     if (!connections.has(connection.socket)) return;
-    if (ACCOUNT_ACTIONS.has(data.type)) return handleAccountAction(connection, data);
+    if (ACCOUNT_ACTIONS.has(data.type))
+      return handleAccountAction(connection, data);
     const game = games.get(data.roomId);
     switch (data.type) {
       case "create-game":
@@ -366,13 +617,23 @@ function createGameService({ accounts, onError = console.error, resolveRegistere
     if (!game.canAct(player)) return;
 
     const advanced = await action(game, player, data);
-    if (advanced && games.get(game.id) === game) continueGame(game);
+    if (
+      games.get(game.id) === game &&
+      (advanced || game.status === "finished")
+    ) {
+      continueGame(game);
+    }
   }
 
   function handleConnection(socket, request) {
     const connection = {
-      socket, user: null, membership: null, ready: null,
-      accountPending: false, accountToken: null, roomPending: false,
+      socket,
+      user: null,
+      membership: null,
+      ready: null,
+      accountPending: false,
+      accountToken: null,
+      roomPending: false,
     };
     connections.set(socket, connection);
     bindSocket(socket, {
@@ -381,12 +642,15 @@ function createGameService({ accounts, onError = console.error, resolveRegistere
         return handleMessage(connection, data);
       },
       onClose: () => {
-        connections.delete(socket);
         if (connection.membership) {
           const { game, player } = connection.membership;
           if (game.status === "waiting") leaveWaitingGame(game, player);
-          else detachPlayer(player);
+          else {
+            detachPlayer(player);
+            if (game.status === "active") waitForReconnect(game, player);
+          }
         }
+        connections.delete(socket);
         broadcastLobby();
       },
       onError,
@@ -394,7 +658,8 @@ function createGameService({ accounts, onError = console.error, resolveRegistere
 
     function welcome(account) {
       if (!connections.has(socket)) return;
-      connection.user ??= registeredUser(account) ?? createGuest(occupiedNames());
+      connection.user ??=
+        registeredUser(account) ?? createGuest(occupiedNames());
       connection.ready = null;
       send(socket, {
         type: "connection-success",
@@ -411,7 +676,9 @@ function createGameService({ accounts, onError = console.error, resolveRegistere
 
     connection.ready = Promise.resolve()
       .then(() => resolveRegisteredUser(request))
-      .catch((error) => { onError(error); })
+      .catch((error) => {
+        onError(error);
+      })
       .then(welcome);
     return connection.ready;
   }

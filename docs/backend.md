@@ -87,13 +87,31 @@ keeps rack ownership, score keys, and active turns intact. The WebSocket
    candidate ranking includes the seven-tile bonus. English and Dutch bot
    scoring still uses the main word, with the seven-tile bonus applied at commit.
 
-A disconnected player keeps their seat in a running game. On reconnect the
-replacement socket receives `start-game` and current game updates. Closing
-the previous socket leaves the replacement seat intact. Leaving or
-disconnecting from a waiting game frees the seat, and the last departure
-cancels and removes the game. An explicit `leave-room` from an active game
-sends `room-canceled` and removes the game. A finished game releases every
-seat so the same connections can join again with their existing identities.
+During a running game, a disconnected player has 30 minutes by default to
+reconnect. Set `reconnectTimeoutMs` in `createServer` or `createGameService`
+to change that interval. Reconnecting clears the timer and sends `start-game`
+and the current game state to the replacement socket. Closing the previous
+socket leaves the replacement seat intact. The server sends `room-canceled`
+and removes the game when a reconnect timer expires or a player sends
+`leave-room` during play.
+Leaving or disconnecting from a waiting game frees the seat immediately, and
+the last departure removes the game. A finished game releases every seat so
+the same connections can join again with their existing identities.
+
+Each `[game]` console event is followed by a JSON object. Timestamps are
+UTC strings in ISO 8601 format. A guest's `playerId` is `null`.
+
+- `created` records `gameId`, `mode`, `language`, `requiredPlayers`, and
+  `timestamp`.
+- `joined` records `gameId`, `playerId`, `playerName`, and `timestamp` when a
+  human player takes a seat, including the creator. Reconnecting preserves
+  the player's seat.
+- `left` records `gameId`, `playerName`, and `timestamp` when a player departs
+  a waiting table, explicitly leaves a running game, or reaches the end of
+  the reconnect window.
+- `started` records `gameId` and `timestamp` when play begins.
+- `ended` records `gameId` and `timestamp`. A normal finish also records the
+  final `scores` by player name.
 
 ## Behavior changes in the refactor
 
@@ -126,7 +144,17 @@ currently works only while the original game survives on its backend process.
 When the server has a database connection configured, it runs pending
 migrations before opening its ports. The `scrabble.users` table currently
 stores the account ID, unique username, password hash, and default language.
-Game state and session tokens are held in memory.
+The server records game history in `scrabble.games` and
+`scrabble.game_participants`. Each join creates a participant row, including
+the creator and the solo bot. Reconnecting retains the same row. Waiting
+departures close the player's row, and game endings close any remaining rows.
+For games that started, the game result and participant scores reflect the
+final scores or the standings at abandonment. Live board state and session
+tokens are held in memory.
+
+History writes run in order for each game. A failed write is logged and
+dependent writes for that game stop. Live play continues, so a failed write
+or process restart can leave an incomplete history.
 
 1. **Track visits and game activity.** Give each visit a session ID and allow
    a nullable account reference so guests can use the same flow as registered
@@ -134,11 +162,8 @@ Game state and session tokens are held in memory.
    service accepts those transitions. A minimal event has a session ID, an
    event type, a timestamp, and a game UUID when applicable.
    Decide retention and which events matter before designing the migration.
-2. **Record game history separately.** Use the existing game UUID in game,
-   participant, and move records. A move can record the seat, its turn number,
-   action, placed tiles, and score. Record the final scores before the game
-   service discards the finished game. The participant records can include
-   the verified account ID for any player who joined as a registered user.
+2. **Record moves when needed.** Use the existing game and participant IDs to
+   associate moves with a turn number, action, placed tiles, and score.
 3. **Add restart recovery when it is needed.** Persist a versioned snapshot
    after a committed action, including board, rack ownership, bag order, scores,
    and whose turn is next. Store the snapshot and move in the same transaction

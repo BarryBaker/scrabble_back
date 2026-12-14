@@ -64,6 +64,24 @@ function types(messages) {
   return messages.map(({ type }) => type);
 }
 
+function lifecycleLogs(log) {
+  return log.mock.calls.map(({ arguments: [line] }) => {
+    const [, event, payload] = /^\[game\] (\w+) (.+)$/.exec(line);
+    const { timestamp, ...fields } = JSON.parse(payload);
+    assert.equal(typeof timestamp, "string");
+    assert.equal(new Date(timestamp).toISOString(), timestamp);
+    return { event, ...fields };
+  });
+}
+
+function joinedLog(gameId, playerName, playerId = null) {
+  return { event: "joined", gameId, playerId, playerName };
+}
+
+function leftLog(gameId, playerName) {
+  return { event: "left", gameId, playerName };
+}
+
 function findMessage(messages, type) {
   const message = messages.findLast((entry) => entry.type === type);
   assert.ok(message, `Did not receive ${type}`);
@@ -102,8 +120,7 @@ function createTable(socket, fields, renamedTo) {
   return room;
 }
 
-function startTable() {
-  const service = createGameService();
+function startTable(service = createGameService()) {
   const alice = connect(service);
   const bob = connect(service);
   const { roomId } = createTable(alice);
@@ -155,7 +172,8 @@ function place(socket, roomId, tile, colIndex, options) {
   });
 }
 
-test("seats the creator under a generated label and starts players with private racks", () => {
+test("seats the creator under a generated label and starts players with private racks", (t) => {
+  const log = t.mock.method(console, "log", () => {});
   const service = createGameService();
   const alice = connect(service, "Player 1");
   const bob = connect(service, "Player 2");
@@ -172,6 +190,11 @@ test("seats the creator under a generated label and starts players with private 
 
   const { roomId, roomName } = table;
   assert.equal(service.games.get(roomId).status, "waiting");
+  const created = {
+    event: "created", gameId: roomId, mode: "multiplayer", language: "en_GB", requiredPlayers: 2,
+  };
+  const creatorJoined = joinedLog(roomId, "Player 1");
+  assert.deepEqual(lifecycleLogs(log), [created, creatorJoined]);
   alice.command("join", { roomId });
   assert.deepEqual(alice.takeMessages(), [roomError("You are already in this table.")]);
   bob.command("join", { name: "Bob", roomId });
@@ -208,9 +231,34 @@ test("seats the creator under a generated label and starts players with private 
   assert.deepEqual(bob.takeMessages(), []);
   assert.equal(service.games.get(roomId).players.length, 2);
   assert.equal(service.games.get(roomId).status, "active");
+  assert.deepEqual(lifecycleLogs(log), [
+    created,
+    creatorJoined,
+    joinedLog(roomId, "Bob"),
+    { event: "started", gameId: roomId },
+  ]);
 });
 
-test("removes a waiting game after its last player leaves or disconnects", () => {
+test("logs creation and immediate start of a solo game", (t) => {
+  const log = t.mock.method(console, "log", () => {});
+  const service = createGameService();
+  const socket = connect(service, "Player 1");
+  socket.command("create-solo-game", { lang: "en_GB" });
+  const messages = socket.takeMessages();
+  const { roomId } = findMessage(messages, "new-player");
+
+  assert.equal(service.games.get(roomId).status, "active");
+  assert.deepEqual(lifecycleLogs(log), [
+    {
+      event: "created", gameId: roomId, mode: "solo", language: "en_GB", requiredPlayers: 2,
+    },
+    joinedLog(roomId, "Player 1"),
+    { event: "started", gameId: roomId },
+  ]);
+});
+
+test("removes a waiting game after its last player leaves or disconnects", (t) => {
+  const log = t.mock.method(console, "log", () => {});
   const service = createGameService();
   const first = connect(service, "Player 1");
   const second = connect(service, "Player 2");
@@ -220,12 +268,18 @@ test("removes a waiting game after its last player leaves or disconnects", () =>
   const secondTable = createTable(second);
   assert.equal(secondTable.roomName, "Room 2");
   assert.notEqual(firstTable.roomId, secondTable.roomId);
+  const initialLogs = lifecycleLogs(log).length;
 
   third.takeMessages();
   third.command("join", { roomId: firstTable.roomId });
   assert.equal(findMessage(third.takeMessages(), "registered").name, "Player 3");
   first.command("leave-room");
   assert.deepEqual(service.listLobby()[0], { ...firstTable, players: ["Player 3"] });
+  const waitingMembership = [
+    joinedLog(firstTable.roomId, "Player 3"),
+    leftLog(firstTable.roomId, "Player 1"),
+  ];
+  assert.deepEqual(lifecycleLogs(log).slice(initialLogs), waitingMembership);
 
   third.disconnect();
   assert.ok(!service.games.get(firstTable.roomId));
@@ -233,6 +287,13 @@ test("removes a waiting game after its last player leaves or disconnects", () =>
   second.command("leave-room");
   assert.ok(!service.games.get(secondTable.roomId));
   assert.deepEqual(service.listLobby(), []);
+  assert.deepEqual(lifecycleLogs(log).slice(initialLogs), [
+    ...waitingMembership,
+    leftLog(firstTable.roomId, "Player 3"),
+    { event: "ended", gameId: firstTable.roomId },
+    leftLog(secondTable.roomId, "Player 2"),
+    { event: "ended", gameId: secondTable.roomId },
+  ]);
 
   first.takeMessages();
   const nextTable = createTable(first);
@@ -407,12 +468,14 @@ test("verifies an account before the first handshake and queues early commands",
   assert.equal(registration.name, account.username);
 });
 
-test("uses the verified username for new seats and guards a registered seat on reconnect", () => {
+test("uses the verified identity for new seats and guards a registered seat on reconnect", (t) => {
+  const log = t.mock.method(console, "log", () => {});
   const service = createGameService();
   const accountSocket = connect(service, "Player 1");
   const guest = connect(service, "Player 2");
   const guestTable = createTable(accountSocket, { screenName: "Guest alias" }, "Guest alias");
   assert.deepEqual(guestTable.players, ["Guest alias"]);
+  const guestLogs = lifecycleLogs(log).length;
 
   const account = { id: "account-42", username: "Account" };
   service.setRegisteredUser(accountSocket, account);
@@ -422,12 +485,24 @@ test("uses the verified username for new seats and guards a registered seat on r
   assert.deepEqual(service.listLobby()[0].players, ["Guest alias"]);
   accountSocket.command("leave-room");
   accountSocket.takeMessages();
+  assert.deepEqual(lifecycleLogs(log).slice(guestLogs), [
+    leftLog(guestTable.roomId, "Guest alias"),
+    { event: "ended", gameId: guestTable.roomId },
+  ]);
 
+  const accountLogStart = lifecycleLogs(log).length;
   const accountTable = createTable(accountSocket, { screenName: "Another alias" });
   assert.deepEqual(accountTable.players, [account.username]);
   assert.deepEqual(service.games.get(accountTable.roomId).players[0].user, {
     type: "registered", ...account,
   });
+  assert.deepEqual(lifecycleLogs(log).slice(accountLogStart), [
+    {
+      event: "created", gameId: accountTable.roomId, mode: "multiplayer",
+      language: "en_GB", requiredPlayers: 2,
+    },
+    joinedLog(accountTable.roomId, account.username, account.id),
+  ]);
   const secondAccountSocket = connect(service);
   service.setRegisteredUser(secondAccountSocket, account);
   secondAccountSocket.takeMessages();
@@ -438,6 +513,7 @@ test("uses the verified username for new seats and guards a registered seat on r
   guest.takeMessages();
   guest.command("join", { roomId: accountTable.roomId });
   assert.equal(findMessage(guest.takeMessages(), "start-game").roomId, accountTable.roomId);
+  const startedLogs = lifecycleLogs(log).length;
   accountSocket.disconnect();
 
   const replacement = connect(service);
@@ -453,6 +529,12 @@ test("uses the verified username for new seats and guards a registered seat on r
   replacement.takeMessages();
   replacement.command("reconnect", reconnect);
   assert.equal(findMessage(replacement.takeMessages(), "start-game").roomId, accountTable.roomId);
+
+  replacement.command("leave-room");
+  assert.deepEqual(lifecycleLogs(log).slice(startedLogs), [
+    leftLog(accountTable.roomId, account.username),
+    { event: "ended", gameId: accountTable.roomId },
+  ]);
 });
 
 test("stages tiles from the active rack, rolls back rejected and canceled moves, and commits once", async () => {
@@ -522,8 +604,10 @@ test("stages tiles from the active rack, rolls back rejected and canceled moves,
   assert.equal(findMessage(committed, "remaining-letters").remainingLetters, 84);
 });
 
-test("finishes on the last tile, settles scores, and frees players to join another table", async () => {
+test("finishes on the last tile, settles scores, and frees players to join another table", async (t) => {
+  const log = t.mock.method(console, "log", () => {});
   const { service, roomId, player, otherName, active, other } = startTable();
+  const initialLogs = lifecycleLogs(log).length;
   const game = service.games.get(roomId);
   const [anchor, finalTile, unplayed] = ["A", "T", "Q"].map((letter) =>
     game.allLetters.find((tile) => tile.letter === letter),
@@ -533,6 +617,7 @@ test("finishes on the last tile, settles scores, and frees players to join anoth
   finalTile.place = `player-${player}`;
   unplayed.place = `player-${otherName}`;
   game.allLetters = [anchor, finalTile, unplayed];
+  game.players.find(({ name }) => name === otherName).score = 30;
 
   place(active, roomId, finalTile, 8);
   active.takeMessages();
@@ -542,6 +627,7 @@ test("finishes on the last tile, settles scores, and frees players to join anoth
   // The room service removes the game after the async turn handler returns.
   await setImmediate();
 
+  const finalScores = { [player]: 12, [otherName]: 20 };
   for (const socket of [active, other]) {
     const messages = socket.takeMessages();
     assert.deepEqual(types(messages), [
@@ -549,12 +635,15 @@ test("finishes on the last tile, settles scores, and frees players to join anoth
     ]);
     const [packed, turnScore, finalBoard, settledScore] = messages;
     assert.deepEqual(packed.lastPacked.map(({ id }) => id), [finalTile.id]);
-    assert.deepEqual(turnScore.scores, { [player]: 2, [otherName]: 0 });
+    assert.deepEqual(turnScore.scores, { [player]: 2, [otherName]: 30 });
     assert.equal(finalBoard.board[7][8].confirmed, true);
-    assert.deepEqual(settledScore.scores, { [player]: 12, [otherName]: -10 });
+    assert.deepEqual(settledScore.scores, finalScores);
   }
   assert.equal(game.status, "finished");
   assert.ok(!service.games.get(roomId));
+  assert.deepEqual(lifecycleLogs(log).slice(initialLogs), [
+    { event: "ended", gameId: roomId, scores: finalScores },
+  ]);
 
   const nextTable = createTable(active);
   assert.deepEqual(nextTable.players, [player]);
@@ -563,8 +652,10 @@ test("finishes on the last tile, settles scores, and frees players to join anoth
   assert.equal(findMessage(other.takeMessages(), "start-game").roomId, nextTable.roomId);
 });
 
-test("reconnects to a running table, then shuffles, exchanges, and leaves", () => {
+test("reconnects to a running table, then shuffles, exchanges, and leaves", (t) => {
+  const log = t.mock.method(console, "log", () => {});
   const { service, roomId, player, otherName, active, other, activeStart } = startTable();
+  const initialLogs = lifecycleLogs(log).length;
   const game = service.games.get(roomId);
   const { guestToken } = findMessage(activeStart, "new-player");
   const rackBeforeDisconnect = findMessage(activeStart, "update-letters").letters;
@@ -605,4 +696,38 @@ test("reconnects to a running table, then shuffles, exchanges, and leaves", () =
   assert.deepEqual(other.takeMessages(), canceled);
   assert.equal(game.status, "canceled");
   assert.ok(!service.games.get(roomId));
+  assert.deepEqual(lifecycleLogs(log).slice(initialLogs), [
+    leftLog(roomId, player),
+    { event: "ended", gameId: roomId },
+  ]);
+});
+
+test("removes an active game after the reconnect deadline and keeps a reconnected game", async (t) => {
+  const log = t.mock.method(console, "log", () => {});
+  const service = createGameService({ reconnectTimeoutMs: 20 });
+  const returning = startTable(service);
+  const abandoned = startTable(service);
+  const initialLogs = lifecycleLogs(log).length;
+  const game = service.games.get(abandoned.roomId);
+  const { guestToken } = findMessage(returning.activeStart, "new-player");
+
+  returning.active.disconnect();
+  abandoned.active.disconnect();
+  assert.equal(service.games.get(abandoned.roomId), game);
+  assert.equal(game.status, "active");
+
+  const replacement = connect(service);
+  replacement.command("reconnect", { roomId: returning.roomId, guestToken });
+  assert.equal(findMessage(replacement.takeMessages(), "start-game").roomId, returning.roomId);
+  assert.deepEqual(await abandoned.other.waitFor("room-canceled"), {
+    type: "room-canceled", playerName: abandoned.player,
+  });
+
+  assert.equal(game.status, "canceled");
+  assert.equal(service.games.get(abandoned.roomId), undefined);
+  assert.equal(service.games.get(returning.roomId).status, "active");
+  assert.deepEqual(lifecycleLogs(log).slice(initialLogs), [
+    leftLog(abandoned.roomId, abandoned.player),
+    { event: "ended", gameId: abandoned.roomId },
+  ]);
 });

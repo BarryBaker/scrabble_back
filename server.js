@@ -27,6 +27,7 @@ async function start() {
   const { createDatabasePool, hasDatabaseConfig } = require("./db/pool");
   const { migrateDatabase } = require("./db/migrate");
   const { createAccountService } = require("./src/accounts/service");
+  const { createGameHistory } = require("./src/game/history");
 
   let pool;
   if (hasDatabaseConfig()) {
@@ -34,7 +35,10 @@ async function start() {
     pool = createDatabasePool();
   }
 
-  const { server } = createServer({ accounts: pool && createAccountService(pool) });
+  const { server } = createServer({
+    accounts: pool && createAccountService(pool),
+    history: pool && createGameHistory(pool),
+  });
   if (pool) server.once("close", () => { void pool.end(); });
   const port = process.env.PORT || 3000;
   server.listen(port, () => {

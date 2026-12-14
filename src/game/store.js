@@ -2,12 +2,13 @@ const { randomUUID } = require("node:crypto");
 const Game = require("./game");
 
 class GameStore {
-  constructor(send) {
+  constructor(send, recordMove) {
     this.send = send;
+    this.recordMove = recordMove;
     this.games = new Map();
   }
 
-  create({ requiredPlayers, language, difficulty }) {
+  create({ mode, requiredPlayers, language, difficulty }) {
     let highestRoomNumber = 0;
     for (const { name } of this.games.values()) {
       const match = /^Room (\d+)$/.exec(name);
@@ -21,7 +22,9 @@ class GameStore {
       language,
       difficulty,
       this.send,
+      this.recordMove,
     );
+    game.mode = mode;
     this.games.set(game.id, game);
     return game;
   }
