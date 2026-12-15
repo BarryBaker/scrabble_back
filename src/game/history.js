@@ -63,7 +63,37 @@ function createGameHistory(pool) {
     `, [game.id, timestamp, abandonedBy, result]);
   }
 
-  return { createGame, joinGame, startGame, leaveGame, recordMove, endGame };
+  async function getGameHistory(userId) {
+    const { rows } = await pool.query(`
+      SELECT g.id AS game_id, g.result, g.started_at
+      FROM scrabble.games g
+      WHERE g.started_at IS NOT NULL
+        AND EXISTS (
+          SELECT 1 FROM scrabble.game_participants gp
+          WHERE gp.game_id = g.id AND gp.user_id = $1 AND gp.final_score IS NOT NULL
+        )
+        AND EXISTS (SELECT 1 FROM scrabble.moves m WHERE m.game_id = g.id)
+      ORDER BY g.started_at DESC, g.id
+    `, [userId]);
+    return rows;
+  }
+
+  async function getGameMoves(userId, gameId) {
+    const { rows } = await pool.query(`
+      SELECT m.letters, m.score AS scores
+      FROM scrabble.moves m
+      JOIN scrabble.games g ON g.id = m.game_id
+      WHERE m.game_id = $2 AND g.started_at IS NOT NULL
+        AND EXISTS (
+          SELECT 1 FROM scrabble.game_participants gp
+          WHERE gp.game_id = m.game_id AND gp.user_id = $1 AND gp.final_score IS NOT NULL
+        )
+      ORDER BY m.id
+    `, [userId, gameId]);
+    return rows;
+  }
+
+  return { createGame, joinGame, startGame, leaveGame, recordMove, endGame, getGameHistory, getGameMoves };
 }
 
 module.exports = { createGameHistory };

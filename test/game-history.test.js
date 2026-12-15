@@ -75,6 +75,62 @@ function historyDetails(calls, game) {
   });
 }
 
+test("serves history and moves for the verified account", async (t) => {
+  const gameId = "49b764e3-f605-4508-b9e0-80ead07cd0c5";
+  const result = { Alice: 8, Bob: 4 };
+  const games = [{ game_id: gameId, result, started_at: "2026-12-15T10:00:00.000Z" }];
+  const moves = [{ letters: [{ letter: "A", place: "board-7-7" }], scores: result }];
+  const history = {
+    getGameHistory: t.mock.fn(async () => games),
+    getGameMoves: t.mock.fn(async () => moves),
+  };
+  const service = createGameService({ history });
+  const socket = new TestSocket();
+  service.handleConnection(socket);
+
+  for (const [requestId, action] of ["get-game-history", "get-game-moves"].entries()) {
+    socket.command(action, { requestId, gameId, userId: "42" });
+    assert.deepEqual(socket.findMessage("history-error"), {
+      type: "history-error", action, requestId, message: "Log in to view game history.",
+    });
+  }
+  assert.equal(history.getGameHistory.mock.callCount(), 0);
+  assert.equal(history.getGameMoves.mock.callCount(), 0);
+
+  assert.ok(service.setRegisteredUser(socket, { id: "42", username: "Alice" }));
+  socket.command("get-game-moves", { requestId: 2, gameId: "invalid" });
+  assert.deepEqual(socket.findMessage("history-error"), {
+    type: "history-error", action: "get-game-moves", requestId: 2, message: "Choose a valid game.",
+  });
+  assert.equal(history.getGameMoves.mock.callCount(), 0);
+
+  socket.command("get-game-history", { requestId: 3, userId: "99" });
+  socket.command("get-game-moves", { requestId: 4, gameId, userId: "99" });
+  await setImmediate();
+
+  assert.deepEqual(history.getGameHistory.mock.calls[0].arguments, ["42"]);
+  assert.deepEqual(history.getGameMoves.mock.calls[0].arguments, ["42", gameId]);
+  assert.deepEqual(socket.findMessage("game-history"), { type: "game-history", requestId: 3, games });
+  assert.deepEqual(socket.findMessage("game-moves"), { type: "game-moves", requestId: 4, gameId, moves });
+});
+
+test("discards an in-flight history response after logout", async () => {
+  let releaseHistory;
+  const pendingHistory = new Promise((resolve) => { releaseHistory = resolve; });
+  const service = createGameService({ history: { getGameHistory: () => pendingHistory } });
+  const socket = new TestSocket();
+  service.handleConnection(socket);
+  assert.ok(service.setRegisteredUser(socket, { id: "42", username: "Alice" }));
+
+  socket.command("get-game-history", { requestId: 1 });
+  socket.command("log-out");
+  releaseHistory([]);
+  await setImmediate();
+
+  assert.equal(socket.findMessage("auth-success").user.type, "guest");
+  assert.ok(socket.messages.every(({ type }) => type !== "game-history"));
+});
+
 test("records each waiting admission and departure when the game never starts", async (t) => {
   const { calls, errors, connect } = setup(t);
   const creator = connect();

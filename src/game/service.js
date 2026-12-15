@@ -16,7 +16,10 @@ const ACCOUNT_ACTIONS = new Set([
   "log-in",
   "log-out",
   "resume-session",
+  "update-account",
 ]);
+
+const GAME_ID_PATTERN = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 const GAME_ACTIONS = new Map([
   ["update-board-cell", (game, player, data) => game.placeTile(player, data)],
@@ -53,6 +56,7 @@ function createGameService({
   );
   const connections = new Map();
   const pendingNames = new Set();
+  const pendingAccountUpdates = new Set();
   const reconnectTimers = new Map();
   const historyWrites = new WeakMap();
 
@@ -85,19 +89,26 @@ function createGameService({
     return { name, userId: user?.id ?? null };
   }
 
-  function* occupiedNames(exceptConnection) {
+  function* occupiedNames(exceptConnection, exceptAccountId) {
     for (const connection of connections.values()) {
-      if (connection !== exceptConnection && connection.user)
+      if (
+        connection !== exceptConnection &&
+        connection.user &&
+        (!exceptAccountId || connection.user.id !== exceptAccountId)
+      )
         yield connection.user.username;
     }
     for (const game of games.values()) {
-      for (const player of game.players) yield player.name;
+      for (const player of game.players) {
+        if (!exceptAccountId || player.user?.id !== exceptAccountId)
+          yield player.name;
+      }
     }
   }
 
-  function nameIsTaken(key, connection) {
+  function nameIsTaken(key, connection, exceptAccountId) {
     if (pendingNames.has(key)) return true;
-    for (const name of occupiedNames(connection)) {
+    for (const name of occupiedNames(connection, exceptAccountId)) {
       if (nameKey(name) === key) return true;
     }
     return false;
@@ -364,8 +375,16 @@ function createGameService({
       }
       return;
     }
-    if (connection.user.type === "registered")
+    const updating = action === "update-account";
+    const accountId =
+      connection.user.type === "registered" ? connection.user.id : null;
+    if (updating) {
+      if (!accountId) return fail("Log in to change your account settings.");
+      if (pendingAccountUpdates.has(accountId))
+        return fail("An update for this account is already in progress.");
+    } else if (accountId) {
       return fail("Log out before signing in again.");
+    }
     if (action === "resume-session") {
       const user = registeredUser(accounts?.resumeSession(data.token));
       if (!user)
@@ -379,30 +398,42 @@ function createGameService({
         "Accounts require a PostgreSQL connection. Check the server's database configuration.",
       );
 
-    const signupName =
-      action === "sign-up" && typeof data.username === "string"
+    const requestedName =
+      (action === "sign-up" || updating) && typeof data.username === "string"
         ? data.username.trim()
         : "";
     const claimedName =
-      signupName && !isDefaultGuestName(signupName) ? nameKey(signupName) : "";
+      requestedName && !isDefaultGuestName(requestedName) ? nameKey(requestedName) : "";
     if (claimedName) {
-      if (nameIsTaken(claimedName, connection))
+      if (nameIsTaken(claimedName, connection, accountId))
         return fail("That username is already taken.");
       pendingNames.add(claimedName);
     }
     connection.accountPending = true;
+    if (updating) pendingAccountUpdates.add(accountId);
     try {
-      const { account, error } =
-        action === "sign-up"
-          ? await accounts.signUp(data)
-          : await accounts.logIn(data);
-      if (!connections.has(connection.socket)) return;
-      if (error) return fail(error);
+      let result;
+      if (updating) result = await accounts.updateAccount(accountId, data);
+      else if (action === "sign-up") result = await accounts.signUp(data);
+      else result = await accounts.logIn(data);
 
-      const user = registeredUser(account);
+      if (result.error) return fail(result.error);
+      const user = registeredUser(result.account);
       if (!user) return fail("The server could not load that account.");
+
+      if (updating) {
+        for (const recipient of connections.values()) {
+          if (recipient.user?.id !== accountId) continue;
+          recipient.user = user;
+          if (recipient === connection) succeed(recipient, recipient.accountToken);
+          else announceUser(recipient);
+        }
+        return;
+      }
+
+      if (!connections.has(connection.socket)) return;
       connection.user = user;
-      connection.accountToken = accounts.startSession(account);
+      connection.accountToken = accounts.startSession(result.account);
       succeed(connection, connection.accountToken);
     } catch (error) {
       onError(
@@ -411,7 +442,31 @@ function createGameService({
       fail("The server could not process that account request. Try again.");
     } finally {
       connection.accountPending = false;
+      if (updating) pendingAccountUpdates.delete(accountId);
       if (claimedName) pendingNames.delete(claimedName);
+    }
+  }
+
+  async function handleHistoryRequest(connection, { type: action, requestId, gameId }) {
+    const fail = (message) =>
+      send(connection.socket, { type: "history-error", action, requestId, message });
+    if (connection.user.type !== "registered") return fail("Log in to view game history.");
+    if (!history) return fail("Game history is unavailable.");
+
+    const userId = connection.user.id;
+    const gettingMoves = action === "get-game-moves";
+    if (gettingMoves && (typeof gameId !== "string" || !GAME_ID_PATTERN.test(gameId))) {
+      return fail("Choose a valid game.");
+    }
+
+    try {
+      const response = gettingMoves
+        ? { type: "game-moves", gameId, moves: await history.getGameMoves(userId, gameId) }
+        : { type: "game-history", games: await history.getGameHistory(userId) };
+      if (connection.user.id === userId) send(connection.socket, { ...response, requestId });
+    } catch (error) {
+      onError(new Error(`Could not handle ${action}.`, { cause: error }));
+      if (connection.user.id === userId) fail("The server could not load game history. Try again.");
     }
   }
 
@@ -596,6 +651,8 @@ function createGameService({
     if (!connections.has(connection.socket)) return;
     if (ACCOUNT_ACTIONS.has(data.type))
       return handleAccountAction(connection, data);
+    if (data.type === "get-game-history" || data.type === "get-game-moves")
+      return handleHistoryRequest(connection, data);
     const game = games.get(data.roomId);
     switch (data.type) {
       case "create-game":

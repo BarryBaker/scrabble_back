@@ -18,6 +18,15 @@ function parseUsername(value) {
   return /^[\p{L}\p{N}][\p{L}\p{M}\p{N} _-]{2,31}$/u.test(username) ? username : null;
 }
 
+function validateUsername(rawUsername) {
+  const username = parseUsername(rawUsername);
+  if (!username) {
+    return { error: "Use 3–32 characters for your username, starting with a letter or number. Spaces, hyphens and underscores are allowed." };
+  }
+  if (isDefaultGuestName(username)) return { error: "Names like Player 1 are reserved for guests." };
+  return { username };
+}
+
 function validPassword(value) {
   if (typeof value !== "string" || value.length < 8 || value.length > 256) return false;
   const length = Array.from(value).length;
@@ -74,11 +83,8 @@ function createAccountService(pool) {
   }
 
   async function signUp({ username: rawUsername, password, confirmPassword }) {
-    const username = parseUsername(rawUsername);
-    if (!username) {
-      return { error: "Use 3–32 characters for your username, starting with a letter or number. Spaces, hyphens and underscores are allowed." };
-    }
-    if (isDefaultGuestName(username)) return { error: "Names like Player 1 are reserved for guests." };
+    const { username, error } = validateUsername(rawUsername);
+    if (error) return { error };
     if (!validPassword(password)) return { error: "Use 8–128 characters for your password." };
     if (password !== confirmPassword) return { error: "Passwords do not match." };
 
@@ -103,9 +109,66 @@ function createAccountService(pool) {
         FROM scrabble.users
         WHERE lower(username) = lower($1)
       `, [username]);
-      const { password_hash: hash, ...account } = rows[0] ?? {};
+      const { id, password_hash: hash } = rows[0] ?? {};
       if (!(await verifyPassword(password, hash))) return INCORRECT_CREDENTIALS;
-      return { account };
+      // Hash verification yields to other requests, including account updates.
+      const current = (await pool.query(`
+        SELECT id::text AS id, username
+        FROM scrabble.users
+        WHERE id = $1 AND password_hash = $2
+      `, [id, hash])).rows[0];
+      return current ? { account: current } : INCORRECT_CREDENTIALS;
+    });
+  }
+
+  async function updateAccount(id, { username: rawUsername, currentPassword, password, confirmPassword }) {
+    const { username, error } = validateUsername(rawUsername);
+    if (error) return { error };
+
+    const changingPassword = password !== undefined;
+    const incorrectPassword = { error: "Incorrect current password." };
+    if (changingPassword) {
+      if (!validPassword(password)) return { error: "Use 8–128 characters for your password." };
+      if (password !== confirmPassword) return { error: "Passwords do not match." };
+      if (!validPassword(currentPassword)) return incorrectPassword;
+    }
+
+    return checkCredentials(`account:${id}`, async () => {
+      const current = (await pool.query(`
+        SELECT username, password_hash
+        FROM scrabble.users
+        WHERE id = $1
+      `, [id])).rows[0];
+      if (changingPassword && !(await verifyPassword(currentPassword, current?.password_hash))) {
+        return incorrectPassword;
+      }
+      if (!current) return { error: "The server could not load that account." };
+      if (!changingPassword && username === current.username) {
+        return { error: "Change your username or enter a new password." };
+      }
+
+      try {
+        // Keep the update conditional on the account snapshot read above.
+        const { rows } = await pool.query(`
+          UPDATE scrabble.users
+          SET username = $2, password_hash = COALESCE($3, password_hash)
+          WHERE id = $1 AND username = $4 AND password_hash = $5
+          RETURNING id::text AS id, username
+        `, [id, username, changingPassword ? await hashPassword(password) : null,
+          current.username, current.password_hash]);
+        const account = rows[0];
+        if (!account) return { error: "Your account changed while saving. Try again." };
+
+        for (const session of sessions.values()) {
+          if (session.account.id === account.id) session.account = account;
+        }
+        return { account };
+      } catch (error) {
+        if (error.code === "23505" && error.constraint === "users_username_lower_key") {
+          return { error: "That username is already taken." };
+        }
+        throw error;
+      }
     });
   }
 
@@ -132,7 +195,7 @@ function createAccountService(pool) {
     sessions.delete(token);
   }
 
-  return { signUp, logIn, hasUsername, startSession, resumeSession, endSession };
+  return { signUp, logIn, updateAccount, hasUsername, startSession, resumeSession, endSession };
 }
 
 module.exports = { createAccountService };
