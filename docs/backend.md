@@ -63,7 +63,8 @@ keeps rack ownership, score keys, and active turns intact. The WebSocket
    sends `new-player` and `start-game`, then announces the active player,
    board, and scores. The frontend stores the UUID in its existing `roomId`
    field. Display labels can repeat as games close. Solo play seats the
-   human and `Mr. Scrabble` and starts immediately.
+   human and the bot named for the selected language and difficulty, then starts
+   immediately. Bot names are reserved for computer opponents.
 2. The active player sends `update-board-cell` to stage a rack tile. The game
    service checks the socket's seat and active turn. The game checks the
    square, rack tile, and any wildcard substitution, then sends the new board

@@ -5,10 +5,10 @@ const { bindSocket, send } = require("../websocket/connection");
 const {
   createGuest,
   isDefaultGuestName,
+  isReservedBotName,
   nameKey,
   publicUser,
 } = require("../websocket/users");
-const { BOT_NAME } = require("./constants");
 const { GameStore } = require("./store");
 
 const ACCOUNT_ACTIONS = new Set([
@@ -33,12 +33,7 @@ const GAME_ACTIONS = new Map([
 function registeredUser(account) {
   const username =
     typeof account?.username === "string" ? account.username.trim() : "";
-  if (
-    typeof account?.id === "string" &&
-    account.id.trim() &&
-    username &&
-    username !== BOT_NAME
-  ) {
+  if (typeof account?.id === "string" && account.id.trim() && username) {
     return { type: "registered", id: account.id, username };
   }
 }
@@ -249,7 +244,7 @@ function createGameService({
   }
 
   function continueGame(game) {
-    if (game.status === "active" && game.playerInTurn === BOT_NAME) {
+    if (game.status === "active" && game.playerInTurn === game.botName) {
       playBotTurn(game);
     }
 
@@ -258,7 +253,7 @@ function createGameService({
         timestamp: new Date().toISOString(),
         result: game.scores(),
       });
-    } else if (game.status === "active" && game.playerInTurn === BOT_NAME) {
+    } else if (game.status === "active" && game.playerInTurn === game.botName) {
       // When the bot is the only player left, yield between its turns.
       setImmediate(() => {
         try {
@@ -321,10 +316,18 @@ function createGameService({
       return roomError(connection, "A table request is already in progress.");
     }
     const { user } = connection;
+    if (user.type === "registered") {
+      if (isReservedBotName(user.username)) {
+        return roomError(
+          connection,
+          "That username is reserved for a bot. Change it in account settings to play.",
+        );
+      }
+      return onAccepted(user);
+    }
     const requested =
       typeof screenName === "string" ? screenName.trim().normalize("NFC") : "";
-    if (user.type === "registered" || !requested || requested === user.username)
-      return onAccepted(user);
+    if (!requested || requested === user.username) return onAccepted(user);
     if (history && /[\u0000\uD800-\uDFFF]/u.test(requested)) {
       return roomError(
         connection,
@@ -333,7 +336,7 @@ function createGameService({
     }
 
     const key = nameKey(requested);
-    if (isDefaultGuestName(requested) || key === nameKey(BOT_NAME)) {
+    if (isDefaultGuestName(requested) || isReservedBotName(requested)) {
       return roomError(connection, "That screen name is reserved.");
     }
     if (nameIsTaken(key, connection))
@@ -403,7 +406,9 @@ function createGameService({
         ? data.username.trim()
         : "";
     const claimedName =
-      requestedName && !isDefaultGuestName(requestedName) ? nameKey(requestedName) : "";
+      requestedName && !isDefaultGuestName(requestedName) && !isReservedBotName(requestedName)
+        ? nameKey(requestedName)
+        : "";
     if (claimedName) {
       if (nameIsTaken(claimedName, connection, accountId))
         return fail("That username is already taken.");
@@ -518,7 +523,7 @@ function createGameService({
       );
       if (solo) {
         const bot = {
-          name: BOT_NAME,
+          name: game.botName,
           user: null,
           ws: null,
           score: 0,

@@ -3,7 +3,6 @@ const { EventEmitter } = require("node:events");
 const test = require("node:test");
 const { setImmediate } = require("node:timers/promises");
 const { CLOSED, OPEN } = require("ws");
-const { BOT_NAME } = require("../src/game/constants");
 const { createGameService } = require("../src/game/service");
 
 class TestSocket extends EventEmitter {
@@ -299,18 +298,33 @@ test("records a move snapshot before the next draw mutates the game", async (t) 
   assert.deepEqual(errors, []);
 });
 
-test("records a bot seat when a solo game starts", async (t) => {
-  const { calls, errors, connect } = setup(t);
-  const creator = connect();
-  creator.command("create-solo-game", { lang: "en_GB" });
-  const { roomId, name } = creator.findMessage("new-player");
-  await setImmediate();
+for (const [language, difficulty, botName] of [
+  ["en_GB", "easy", "Casual Clay"],
+  ["en_GB", "medium", "Okay Owen"],
+  ["en_GB", "hard", "Ruthless Ruth"],
+  ["nl_NL", "easy", "Blunderende Bas"],
+  ["nl_NL", "medium", "Handige Henk"],
+  ["nl_NL", "hard", "Meester Max"],
+  ["hu_HU", "easy", "Kezdő Kálmán"],
+  ["hu_HU", "medium", "Fifikás Feri"],
+  ["hu_HU", "hard", "Betűbűvész Bence"],
+  ["en_GB", undefined, "Okay Owen"],
+  ["en_GB", "unknown", "Okay Owen"],
+]) {
+  test(`shows and records ${botName} for ${language} at ${difficulty ?? "default"} difficulty`, async (t) => {
+    const { calls, errors, connect } = setup(t);
+    const creator = connect();
+    creator.command("create-solo-game", { lang: language, difficulty });
+    const { roomId, name } = creator.findMessage("new-player");
+    assert.ok(creator.findMessage("players").players.includes(botName));
+    await setImmediate();
 
-  const game = { id: roomId, mode: "solo", language: "en_GB", requiredPlayers: 2 };
-  const lifecycleCalls = calls.filter(([method]) => method !== "recordMove");
-  assert.deepEqual(historyDetails(lifecycleCalls, game), [
-    ["createGame", { name, userId: null }],
-    ["startGame", { name: BOT_NAME, userId: null }],
-  ]);
-  assert.deepEqual(errors, []);
-});
+    const game = { id: roomId, mode: "solo", language, requiredPlayers: 2 };
+    const lifecycleCalls = calls.filter(([method]) => method !== "recordMove");
+    assert.deepEqual(historyDetails(lifecycleCalls, game), [
+      ["createGame", { name, userId: null }],
+      ["startGame", { name: botName, userId: null }],
+    ]);
+    assert.deepEqual(errors, []);
+  });
+}

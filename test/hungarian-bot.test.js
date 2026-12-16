@@ -4,11 +4,12 @@ const Game = require("../src/game/game");
 const { playBotTurn, lettersToString } = require("../src/bot");
 const { extendLeft } = require("../src/bot/extend");
 const { createTileSearch } = require("../src/bot/tile-search");
+const { BOT_NAME } = require("../src/game/constants");
 const { collectTurnWords } = require("../src/game/turn-words");
 const { getLanguage, getBotLexicon } = require("../src/languages");
 const { checkWordWithHunspell, validateWords } = require("../src/languages/hunspell");
 
-const botName = "Mr. Scrabble";
+const botName = BOT_NAME.hu_HU.hard;
 const { alphabet, letters } = getLanguage("hu_HU");
 const pointsByLetter = new Map(letters.map(({ letter, points }) => [letter, points]));
 const verticalDob = [

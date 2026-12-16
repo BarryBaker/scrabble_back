@@ -5,7 +5,7 @@ const {
 } = require("../languages");
 const { validateWords } = require("../languages/hunspell");
 const { buildBoard, isBoardTile, pendingTiles } = require("./board");
-const { BINGO_BONUS, BOARD_SIZE, RACK_SIZE } = require("./constants");
+const { BINGO_BONUS, BOARD_SIZE, BOT_NAME, RACK_SIZE } = require("./constants");
 const { calculateScore } = require("./score");
 const { shuffle } = require("./shuffle");
 const { collectTurnWords } = require("./turn-words");
@@ -37,6 +37,7 @@ class Game {
     this.status = "waiting";
     this.validatingTurn = false;
     this.allLetters = createTileBag(language);
+    this.botName = BOT_NAME[language][this.botDifficulty];
     shuffle(this.allLetters);
   }
 

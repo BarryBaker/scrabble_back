@@ -1,7 +1,7 @@
 const { playBotTurn } = require("../bot");
-const { BOT_NAME } = require("../game/constants");
 const { DEFAULT_LANGUAGE, hasLanguage } = require("../languages");
 const { bindSocket, send } = require("../websocket/connection");
+const { isReservedBotName } = require("../websocket/users");
 const { RoomStore } = require("./store");
 
 const GAME_ACTIONS = new Map([
@@ -47,12 +47,12 @@ function createRoomService({ onError = console.error } = {}) {
       removeRoom(room);
       return;
     }
-    if (room.playerInTurn !== BOT_NAME) return;
+    if (room.playerInTurn !== room.botName) return;
 
     playBotTurn(room);
     if (!room.isOn) {
       removeRoom(room);
-    } else if (room.playerInTurn === BOT_NAME) {
+    } else if (room.playerInTurn === room.botName) {
       // When the bot is the only player left, yield between its turns.
       setImmediate(() => {
         try {
@@ -90,7 +90,7 @@ function createRoomService({ onError = console.error } = {}) {
 
     if (solo) {
       addPlayer(room, "Player", socket);
-      addPlayer(room, BOT_NAME);
+      addPlayer(room, room.botName);
       room.startGame();
       continueGame(room);
     } else {
@@ -99,7 +99,7 @@ function createRoomService({ onError = console.error } = {}) {
   }
 
   function joinRoom(socket, room, name) {
-    if (connections.get(socket) || name === BOT_NAME) return;
+    if (connections.get(socket) || (typeof name === "string" && isReservedBotName(name))) return;
     if (!room || room.isOn || room.players.length >= room.requiredPlayers)
       return;
 
@@ -149,7 +149,7 @@ function createRoomService({ onError = console.error } = {}) {
     if (
       !room?.isOn ||
       !player ||
-      name === BOT_NAME ||
+      name === room.botName ||
       (membership && membership.player !== player)
     ) {
       send(socket, { type: "failed-to-reconnect" });

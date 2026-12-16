@@ -1,9 +1,8 @@
 const { buildBoard } = require("../game/board");
-const { BOT_NAME } = require("../game/constants");
 const { chooseMove, findMoves, lettersToString } = require("./move-search");
 
 function playBotTurn(game) {
-  const player = game.players.find(({ name }) => name === BOT_NAME);
+  const player = game.players.find(({ name }) => name === game.botName);
   const rack = game.rack(player);
   const moves = findMoves(buildBoard(game.allLetters), rack, game.language);
 

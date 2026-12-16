@@ -3,10 +3,9 @@ const test = require("node:test");
 const Game = require("../src/game/game");
 const { playBotTurn, lettersToString } = require("../src/bot");
 
-const botName = "Mr. Scrabble";
-
 function playOpening(difficulty) {
   const game = new Game(1, "Solo game", 2, "en_GB", difficulty);
+  const { botName } = game;
   game.players = [
     { name: botName, score: 0, surrendered: false },
     { name: "Player", score: 0, surrendered: false },
@@ -66,6 +65,7 @@ test("omitted and unrecognized difficulty use medium", (t) => {
 
 test("the only active bot ends the game when it cannot play even with tiles in the bag", () => {
   const game = new Game(1, "Solo game", 2, "en_GB");
+  const { botName } = game;
   const bot = { name: botName, score: 0, surrendered: false };
   game.players = [bot, { name: "Player", score: 0, surrendered: true }];
   game.playerInTurn = botName;

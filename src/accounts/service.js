@@ -1,6 +1,6 @@
 const { randomBytes, scrypt, timingSafeEqual } = require("node:crypto");
 const { promisify } = require("node:util");
-const { isDefaultGuestName } = require("../websocket/users");
+const { isDefaultGuestName, isReservedBotName } = require("../websocket/users");
 
 const deriveKey = promisify(scrypt);
 const HASH_VERSION = "scrypt-v1";
@@ -24,6 +24,7 @@ function validateUsername(rawUsername) {
     return { error: "Use 3–32 characters for your username, starting with a letter or number. Spaces, hyphens and underscores are allowed." };
   }
   if (isDefaultGuestName(username)) return { error: "Names like Player 1 are reserved for guests." };
+  if (isReservedBotName(username)) return { error: "That username is reserved for a bot." };
   return { username };
 }
 
